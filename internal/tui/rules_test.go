@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -97,5 +98,27 @@ func TestBatchResultsCanBeSortedAndIdentifyFailures(t *testing.T) {
 	items := m.visibleProxies()
 	if items[0].Name != "B" || !strings.Contains(m.View().Content, "Test failed") || !strings.Contains(m.View().Content, "45 ms") {
 		t.Fatal("expected the measured result to sort first and both statuses to fit")
+	}
+}
+
+func BenchmarkRequestSamples(b *testing.B) {
+	m := richModel()
+	m.snapshot.connectionsAt = time.Now()
+	m.snapshot.connections = make([]core.Connection, 10000)
+	for i := range m.snapshot.connections {
+		m.snapshot.connections[i].ID = strconv.Itoa(i)
+	}
+	next := m.snapshot
+	next.connectionsAt = next.connectionsAt.Add(time.Second)
+	next.connections = append([]core.Connection(nil), m.snapshot.connections...)
+	for i := range next.connections {
+		next.connections[i].Download = int64(i + 1)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		m.updateRequestSamples(next)
+	}
+	if len(m.requests.rates) != len(next.connections) || m.requests.rates["9999"].down != 10000 {
+		b.Fatal("incorrect sample")
 	}
 }

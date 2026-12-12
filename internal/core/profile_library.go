@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -250,7 +251,10 @@ func (m Manager) ProfileLibrary() (ProfileInfo, []ProfileInfo, error) {
 	}
 
 	current, err := read(m.profilePath())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	var warning error
+	if errors.Is(err, invalidProfile) {
+		warning = i18n.Message("Active profile damaged. Switch profiles or import a replacement.")
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return ProfileInfo{}, nil, err
 	}
 	ids, err := m.libraryIDs()
@@ -289,7 +293,7 @@ func (m Manager) ProfileLibrary() (ProfileInfo, []ProfileInfo, error) {
 		}
 		return left.Before(right)
 	})
-	return current, result, nil
+	return current, result, warning
 }
 
 func (m Manager) saveLibraryProfile(item profile) error {
@@ -301,6 +305,21 @@ func (m Manager) saveLibraryProfile(item profile) error {
 		return err
 	}
 	return atomicWrite(filepath.Join(m.libraryDir(), item.ID), body)
+}
+
+// Called under the instance lock only for explicit imports and switches.
+func (m Manager) profileForReplacement() (profile, error) {
+	current, err := m.readProfile()
+	if !errors.Is(err, invalidProfile) {
+		return current, err
+	}
+	raw, err := os.ReadFile(m.profilePath())
+	if err != nil {
+		return profile{}, err
+	}
+	digest := sha256.Sum256(raw)
+	backup := m.profilePath() + ".damaged-" + hex.EncodeToString(digest[:8])
+	return profile{}, atomicWrite(backup, raw)
 }
 
 func (m Manager) AddProfile(ctx context.Context, source, name string, local bool) error {
@@ -340,7 +359,7 @@ func (m Manager) AddProfile(ctx context.Context, source, name string, local bool
 		if !reflect.DeepEqual(settings, currentSettings) {
 			return i18n.Message("Settings changed during the update. Run the command again.")
 		}
-		current, err := m.readProfile()
+		current, err := m.profileForReplacement()
 		if err != nil {
 			return err
 		}
@@ -366,7 +385,7 @@ func (m Manager) saveValidatedProfile(next profile) error {
 
 func (m Manager) ActivateProfile(ctx context.Context, id string) error {
 	return m.withLock(func() error {
-		current, err := m.readProfile()
+		current, err := m.profileForReplacement()
 		if err != nil || id == current.ID {
 			return err
 		}
@@ -398,7 +417,8 @@ func (m Manager) ActivateProfile(ctx context.Context, id string) error {
 	})
 }
 
-func (m Manager) UpdateProfiles(ctx context.Context, dueOnly bool) (updated int, failures map[string]error, err error) {
+// A nil selection is a manual refresh of every subscription.
+func (m Manager) UpdateProfiles(ctx context.Context, due map[string]bool) (updated int, failures map[string]error, err error) {
 	current, err := m.readProfile()
 	if err != nil {
 		return 0, nil, err
@@ -411,6 +431,9 @@ func (m Manager) UpdateProfiles(ctx context.Context, dueOnly bool) (updated int,
 	for index, id := range append([]string{current.ID}, ids...) {
 		if ctx.Err() != nil {
 			break
+		}
+		if due != nil && !due[id] {
+			continue
 		}
 		item := current
 		if index > 0 {
@@ -426,11 +449,17 @@ func (m Manager) UpdateProfiles(ctx context.Context, dueOnly bool) (updated int,
 				continue
 			}
 		}
-		if item.URL == "" || (dueOnly && !item.UpdateDue(time.Now())) {
+		if item.URL == "" || (due != nil && !item.UpdateDue(time.Now())) {
 			continue
 		}
-		if err := m.updateSavedProfile(ctx, item, index == 0); err != nil {
-			failures[id] = err
+		itemCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		updateErr := m.updateSavedProfile(itemCtx, item, index == 0)
+		cancel()
+		if ctx.Err() != nil {
+			break
+		}
+		if updateErr != nil {
+			failures[id] = updateErr
 		} else {
 			updated++
 		}

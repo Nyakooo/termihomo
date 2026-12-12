@@ -69,8 +69,9 @@ func (m *model) updateRequestSamples(next snapshot) {
 		old.status.State != "Running" || next.status.State != "Running" {
 		return
 	}
-	previous := make(map[string]core.Connection, len(old.connections))
-	for _, c := range old.connections {
+	previous := make(map[string]*core.Connection, len(old.connections))
+	for i := range old.connections {
+		c := &old.connections[i]
 		previous[c.ID] = c
 	}
 	r.rates = make(map[string]requestRate, len(next.connections))

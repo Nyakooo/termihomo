@@ -204,6 +204,9 @@ func normalizeSubscription(body []byte) []byte {
 
 func (m Manager) ImportProfile(ctx context.Context, path string) error {
 	current, err := m.readProfile()
+	if errors.Is(err, invalidProfile) {
+		return m.AddProfile(ctx, path, "", true)
+	}
 	if err != nil {
 		return err
 	}
@@ -241,6 +244,9 @@ func (m Manager) AddSubscription(ctx context.Context, source string) error {
 
 func (m Manager) AddNamedSubscription(ctx context.Context, source, name string) error {
 	current, err := m.readProfile()
+	if errors.Is(err, invalidProfile) {
+		return m.AddProfile(ctx, source, name, false)
+	}
 	if err != nil {
 		return err
 	}

@@ -34,8 +34,15 @@ try {
     $headers.Authorization = "Bearer $token"
     $release = Invoke-RestMethod @apiOptions -Uri "$api/releases/latest" -Headers $headers
 }
-if ($release.tag_name -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+if ($release.tag_name -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
     throw 'GitHub did not return a stable Termihomo release.'
+}
+
+foreach ($component in $release.tag_name.Substring(1).Split('.')) {
+    $number = [uint64]0
+    if (-not [uint64]::TryParse($component, [ref]$number)) {
+        throw 'GitHub did not return a stable Termihomo release.'
+    }
 }
 
 function Get-ReleaseFile($Name, $Path) {

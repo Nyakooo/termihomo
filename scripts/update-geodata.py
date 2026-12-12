@@ -38,7 +38,26 @@ def fetch(asset):
     return entry, compressed
 
 
+def recover_snapshot():
+    backup = ROOT.with_name("geodata.previous")
+    if not backup.exists():
+        return
+    if not ROOT.exists():
+        backup.rename(ROOT)
+        return
+    entries = json.loads((ROOT / "manifest.json").read_bytes())
+    if {entry["name"] for entry in entries} != set(NAMES.values()):
+        raise ValueError("Incomplete snapshot. Previous snapshot retained.")
+    for entry in entries:
+        data = gzip.decompress((ROOT / (entry["name"] + ".gz")).read_bytes())
+        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            raise ValueError("Invalid snapshot. Previous snapshot retained.")
+    shutil.rmtree(backup)
+
+
 def main():
+    recover_snapshot()
+    backup = ROOT.with_name("geodata.previous")
     release = json.loads(get("https://api.github.com/repos/MetaCubeX/meta-rules-dat/releases/latest"))
     assets = {asset["name"]: asset for asset in release["assets"]}
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
@@ -47,9 +66,6 @@ def main():
     license_body, readme = get(base + "LICENSE"), get(base + "README.md")
     upstream = "\n".join(line.rstrip() for line in readme.decode().splitlines()).rstrip() + "\n"
     manifest = json.dumps([entry for entry, _ in results], indent=2) + "\n"
-    backup = ROOT.with_name("geodata.previous")
-    if backup.exists():
-        raise FileExistsError(f"Check previous snapshot before updating: {backup}")
     with tempfile.TemporaryDirectory(dir=ROOT.parent) as tmp:
         staged = Path(tmp) / ROOT.name
         shutil.copytree(ROOT, staged)

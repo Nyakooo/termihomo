@@ -14,13 +14,22 @@ try {
     $hash = (Get-FileHash -LiteralPath $payload).Hash
     Set-Content -LiteralPath $manifest -Value "$hash  $($assetFile.Name)" -Encoding ASCII
     function Invoke-RestMethod {
-        @{ tag_name = 'v1.2.3'; assets = @(@{ name = $assetFile.Name; id = 1 }, @{ name = 'SHA256SUMS'; id = 2 }) }
+        @{ tag_name = $testTag; assets = @(@{ name = $assetFile.Name; id = 1 }, @{ name = 'SHA256SUMS'; id = 2 }) }
     }
     function Invoke-WebRequest {
         param([switch]$UseBasicParsing, [string]$Uri, $Headers, [string]$OutFile)
         $file = if ($Uri -match '/(2|SHA256SUMS)$') { $manifest } else { $payload }
         Copy-Item -LiteralPath $file -Destination $OutFile
     }
+    foreach ($testTag in 'v01.2.3','v1.02.3','v1.2.03','v18446744073709551616.0.0','V1.2.3') {
+        try {
+            & ./install.ps1
+            throw "Accepted invalid tag $testTag"
+        } catch {
+            if ($_.Exception.Message -ne 'GitHub did not return a stable Termihomo release.') { throw }
+        }
+    }
+    $testTag = 'v1.2.3'
     & ./install.ps1
     & ./install.ps1
     $installed = Join-Path $env:TERMIHOMO_INSTALL_DIR 'termihomo.exe'

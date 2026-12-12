@@ -184,7 +184,7 @@ termihomo config check
 termihomo config backup
 ```
 
-- `config check` asks Mihomo to validate the current managed configuration.
+- `config check` checks local geodata SHA-256 digests before asking Mihomo to validate the managed configuration. If file size or modification time changes, Termihomo checks the new file format and keeps valid external updates. If the metadata is unchanged but the digest differs, Termihomo restores that file from the bundled snapshot.
 - `config backup` backs up the generated runtime configuration and prints the backup path.
 
 This backup covers the generated runtime config; it is not an export of every profile and application data file. See [Configuration and data](CONFIGURATION.en.md) for storage locations.

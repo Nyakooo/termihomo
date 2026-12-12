@@ -72,6 +72,7 @@ type clipboardMsg struct {
 type profileSpin uint64
 
 type operation struct {
+	due             map[string]bool
 	profileFailures map[string]error
 	routing         bool
 	label           string
@@ -187,6 +188,7 @@ type model struct {
 	services                 servicePanel
 	proxyControllerAttempted bool
 	retrySchedule            core.ProfileSchedule
+	profileRetries           map[string]profileRetry
 	nextAutoCheck            time.Time
 	retryName                string
 	formError                string
@@ -443,10 +445,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.proxyControllerAttempted = true
 		}
 		now := time.Now()
-		if !m.busy && m.form == "" && m.confirm == nil && now.After(m.nextAutoCheck) &&
-			slices.ContainsFunc(msg.profiles, func(p core.ProfileInfo) bool { return p.UpdateDue(now) }) {
-			m.nextAutoCheck = now.Add(time.Minute)
-			return m, tea.Batch(checks, m.updateAllProfiles(true))
+		if msg.profileErr == nil && !m.busy && m.form == "" && m.confirm == nil && !now.Before(m.nextAutoCheck) {
+			if due := m.dueProfiles(now); len(due) > 0 {
+				m.nextAutoCheck = now.Add(time.Minute)
+				return m, tea.Batch(checks, m.updateAllProfiles(due))
+			}
 		}
 		if m.refreshAgain {
 			m.refreshAgain, m.refreshing = false, true
@@ -516,17 +519,18 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cancelProfile = nil
 		}
 		m.profileCancelling = false
-		if msg.profileFailures != nil {
-			m.profileFailures = msg.profileFailures
-		} else if m.cardUpdating && !profileCancelled {
-			if msg.err == nil {
-				delete(m.profileFailures, m.updatingProfileID)
-			} else {
-				if m.profileFailures == nil {
-					m.profileFailures = make(map[string]error)
+		if msg.profileFailures != nil && msg.err == nil {
+			now := time.Now()
+			for id := range m.profileFailures {
+				if (msg.due == nil || msg.due[id]) && msg.profileFailures[id] == nil {
+					m.recordProfileResult(id, nil, now)
 				}
-				m.profileFailures[m.updatingProfileID] = msg.err
 			}
+			for id, err := range msg.profileFailures {
+				m.recordProfileResult(id, err, now)
+			}
+		} else if m.cardUpdating && !profileCancelled {
+			m.recordProfileResult(m.updatingProfileID, msg.err, time.Now())
 		}
 		m.profileUpdating, m.cardUpdating = false, false
 		m.busy = false

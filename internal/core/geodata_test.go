@@ -3,6 +3,8 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -15,7 +17,21 @@ import (
 
 func writeManifest(t *testing.T, m Manager, manifest map[string]int64) {
 	t.Helper()
-	body, err := json.Marshal(manifest)
+	entries := make(map[string]cachedDatabase)
+	for name, size := range manifest {
+		path := filepath.Join(m.runDir(), name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		entries[name] = cachedDatabase{size, info.ModTime().UnixNano(), hex.EncodeToString(sum[:])}
+	}
+	body, err := json.Marshal(entries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +67,7 @@ func TestEnsureGeodataExtractsOfflineAndRepairsPartial(t *testing.T) {
 	}
 	for _, file := range files {
 		info, err := os.Stat(filepath.Join(m.runDir(), file.Name))
-		if err != nil || info.Size() != file.Size || m.readGeodataManifest()[file.Name] != file.Size {
+		if err != nil || info.Size() != file.Size || m.readGeodataManifest()[file.Name].Size != file.Size {
 			t.Fatalf("%s was not repaired: %v", file.Name, err)
 		}
 	}
@@ -153,7 +169,7 @@ func TestEnsureGeodataPreservesUpdatedAndUntrackedDatabases(t *testing.T) {
 	if err != nil || !bytes.Equal(saved, body) {
 		t.Fatal("valid updated DAT was overwritten")
 	}
-	if m.readGeodataManifest()["GeoSite.dat"] != int64(len(body)) {
+	if m.readGeodataManifest()["GeoSite.dat"].Size != int64(len(body)) {
 		t.Fatal("updated size not adopted")
 	}
 	// Missing/null metadata must adopt complete MMDB and DAT files, not replace
@@ -187,5 +203,58 @@ func TestGeodataRejectsTruncatedFrames(t *testing.T) {
 		if validGeodataList(valid[:n]) {
 			t.Fatalf("accepted prefix of length %d", n)
 		}
+	}
+}
+
+func TestRepairSameSizeGeodata(t *testing.T) {
+	m := Manager{Paths: platform.Paths{Data: t.TempDir()}}
+	if err := m.ensureGeodata(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(m.runDir(), "GeoSite.dat")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, make([]byte, len(original)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ensureGeodata(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatal("same-size damage not repaired")
+	}
+}
+
+func TestExplicitCheckVerifiesUnchangedMetadata(t *testing.T) {
+	m := routingTestManager(t)
+	if err := m.ensureGeodata(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(m.runDir(), "GeoSite.dat")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := sha256.Sum256(body)
+	body[len(body)-1] ^= 1
+	if err := os.WriteFile(path, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CheckConfig(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || sha256.Sum256(got) != original {
+		t.Fatal("checksum mismatch not repaired")
 	}
 }

@@ -51,7 +51,14 @@ else
     tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
     public=0
 fi
-if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+if ! printf '%s\n' "$tag" | LC_ALL=C awk -F '[.]' '
+    NR != 1 || !/^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/ { exit 1 }
+    {
+        sub(/^v/, "", $1)
+        for (i = 1; i <= 3; i++)
+            if (length($i) > 20 || (length($i) == 20 && ("x" $i) > "x18446744073709551615")) exit 1
+    }
+'; then
     printf '%s\n' 'GitHub did not return a stable Termihomo release.' >&2
     exit 1
 fi

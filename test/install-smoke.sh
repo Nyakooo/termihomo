@@ -30,7 +30,7 @@ case "$mode" in
         cp "$TERMIHOMO_TEST_FIXTURE/${1##*/}" "$3" ;;
     *)
         test "$1" = 'https://github.com/Nyakooo/termihomo/releases/latest'
-        printf '%s' 'https://github.com/Nyakooo/termihomo/releases/tag/v1.2.3'
+        printf '%s' "https://github.com/Nyakooo/termihomo/releases/tag/${TEST_TAG:-v1.2.3}"
         ;;
 esac
 MOCK
@@ -77,6 +77,10 @@ expect_failure() {
     cmp "$fixture/expected" "$TERMIHOMO_INSTALL_DIR/termihomo"
 }
 
+for tag in v01.2.3 v1.02.3 v1.2.03 v18446744073709551616.0.0 V1.2.3; do
+    TEST_TAG="$tag" expect_failure "$tag" 2>"$fixture/error"
+    grep -q 'did not return a stable' "$fixture/error"
+done
 mv "$fixture/SHA256SUMS" "$fixture/original"
 expect_failure 'a missing checksum file'
 cat "$fixture/original" "$fixture/original" > "$fixture/SHA256SUMS"

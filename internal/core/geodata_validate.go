@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/binary"
-	"os"
 	"unicode/utf8"
 
 	maxminddb "github.com/oschwald/maxminddb-golang/v2"
@@ -10,15 +9,7 @@ import (
 
 // A core-managed update is atomic but does not update Termihomo's manifest.
 // Validate unfamiliar files instead of overwriting a newer/custom database.
-func validGeodata(path, name string) bool {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 64<<20 {
-		return false
-	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
+func validGeodata(body []byte, name string) bool {
 	if name == "GeoSite.dat" || name == "GeoIP.dat" {
 		return validGeodataList(body)
 	}

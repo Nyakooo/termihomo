@@ -56,3 +56,33 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(files["README.md"], b"old")
         self.assertEqual(len(json.loads(files["manifest.json"])), 4)
         self.assertEqual(files["UPSTREAM.md"], b"upstream\n")
+
+    def test_restore_before_network(self):
+        before = self.snapshot()
+        self.root.rename(self.root.with_name("geodata.previous"))
+        def offline(url):
+            raise OSError("offline")
+
+        self.main.__globals__["get"] = offline
+        with self.assertRaisesRegex(OSError, "offline"):
+            self.main()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_interrupted_cleanup(self):
+        self.main()
+        previous = self.root.with_name("geodata.previous")
+        previous.mkdir()
+        (previous / "manifest.json").write_text("old")
+        self.main.__globals__["recover_snapshot"]()
+        self.assertFalse(previous.exists())
+        self.assertTrue((self.root / "manifest.json").is_file())
+
+    def test_keep_previous_if_replacement_is_invalid(self):
+        self.main()
+        previous = self.root.with_name("geodata.previous")
+        previous.mkdir()
+        (previous / "manifest.json").write_text("old")
+        (self.root / "GeoIP.dat.gz").write_bytes(b"invalid")
+        with self.assertRaises(OSError):
+            self.main.__globals__["recover_snapshot"]()
+        self.assertEqual((previous / "manifest.json").read_text(), "old")

@@ -342,6 +342,33 @@ func TestColdStartStopAndRestartKeepNetworkPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
+	initial, err := m.runningInstance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	again, err := m.runningInstance()
+	if err != nil || again.PID != initial.PID {
+		t.Fatal("duplicate startup")
+	}
+	child, err := initial.openProcess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.close()
+	if err := child.stop(initial); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := m.Status(t.Context())
+	if err != nil || failed.State != "Failed" {
+		t.Fatalf("crash not recognized %v %v", failed, err)
+	}
+	if err := m.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check()
 	if err := m.Stop(); err != nil {
 		t.Fatal(err)
 	}

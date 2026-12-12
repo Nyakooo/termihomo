@@ -184,7 +184,7 @@ termihomo config check
 termihomo config backup
 ```
 
-- `config check` 使用 Mihomo 检查当前托管配置。
+- `config check` 校验本地地理数据库的 SHA-256 摘要，再使用 Mihomo 检查当前托管配置。文件大小或修改时间变化时，程序会检查新文件的格式并保留有效的外部更新。若缓存元数据未变但摘要不符，程序会从内置快照恢复该文件。
 - `config backup` 备份当前生成的运行配置，并输出备份文件位置。
 
 备份命令针对生成的运行配置，不等同于导出全部配置档案。档案和应用数据的存储位置见[配置与数据目录](CONFIGURATION.md)。

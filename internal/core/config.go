@@ -248,6 +248,9 @@ func (m Manager) CheckConfig(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if err := m.checkGeodata(ctx, true); err != nil {
+			return err
+		}
 		return m.validateConfig(ctx, body)
 	})
 }

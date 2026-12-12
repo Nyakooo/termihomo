@@ -41,14 +41,21 @@ func (m Manager) geodataManifestPath() string {
 	return filepath.Join(m.Paths.Data, "geodata.json")
 }
 
-func (m Manager) readGeodataManifest() map[string]int64 {
-	manifest := make(map[string]int64)
+type cachedDatabase struct {
+	Size     int64  `json:"size"`
+	Modified int64  `json:"modified"`
+	Digest   string `json:"sha256"`
+}
+
+func (entry cachedDatabase) matches(info os.FileInfo) bool {
+	return info != nil && info.Mode().IsRegular() && entry.Size > 0 && entry.Size == info.Size() && entry.Modified == info.ModTime().UnixNano() && entry.Digest != ""
+}
+
+func (m Manager) readGeodataManifest() map[string]cachedDatabase {
+	var manifest map[string]cachedDatabase
 	body, err := os.ReadFile(m.geodataManifestPath())
-	if err == nil {
-		_ = json.Unmarshal(body, &manifest)
-	}
-	if manifest == nil {
-		manifest = make(map[string]int64)
+	if err != nil || json.Unmarshal(body, &manifest) != nil || manifest == nil {
+		return make(map[string]cachedDatabase)
 	}
 	return manifest
 }
@@ -56,6 +63,10 @@ func (m Manager) readGeodataManifest() map[string]int64 {
 // Keep complete cached databases, including previously downloaded versions.
 // Missing or known partial files are repaired from the embedded snapshot.
 func (m Manager) ensureGeodata(ctx context.Context) error {
+	return m.checkGeodata(ctx, false)
+}
+
+func (m Manager) checkGeodata(ctx context.Context, verify bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -66,45 +77,67 @@ func (m Manager) ensureGeodata(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ready := func(manifest map[string]int64, file geodataFile) bool {
-		info, err := os.Stat(filepath.Join(m.runDir(), file.Name))
-		return err == nil && info.Mode().IsRegular() && info.Size() > 0 && manifest[file.Name] == info.Size()
+	ready := func(manifest map[string]cachedDatabase, file geodataFile) bool {
+		info, _ := os.Stat(filepath.Join(m.runDir(), file.Name))
+		return manifest[file.Name].matches(info)
 	}
-	manifest := m.readGeodataManifest()
-	complete := true
-	for _, file := range files {
-		complete = complete && ready(manifest, file)
-	}
-	if complete {
-		return nil
+	if !verify {
+		manifest := m.readGeodataManifest()
+		complete := true
+		for _, file := range files {
+			complete = complete && ready(manifest, file)
+		}
+		if complete {
+			return nil
+		}
 	}
 	lock, err := m.Paths.LockGeodata()
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	manifest = m.readGeodataManifest()
+	manifest := m.readGeodataManifest()
 	reportProfileProgress(ctx, "Preparing local databases")
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if ready(manifest, file) {
+		target := filepath.Join(m.runDir(), file.Name)
+		info, err := os.Stat(target)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		cached := manifest[file.Name]
+		known := cached.matches(info)
+		if known && !verify {
 			continue
 		}
-		target := filepath.Join(m.runDir(), file.Name)
-		if validGeodata(target, file.Name) {
-			info, err := os.Stat(target)
+		digest := ""
+		if info != nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= 64<<20 {
+			body, err := os.ReadFile(target)
 			if err != nil {
 				return err
 			}
-			manifest[file.Name] = info.Size()
-		} else {
+			sum := sha256.Sum256(body)
+			digest = hex.EncodeToString(sum[:])
+			if known && digest == cached.Digest {
+				continue
+			}
+			if known || !validGeodata(body, file.Name) {
+				digest = ""
+			}
+		}
+		if digest == "" {
 			if err := m.extractGeodata(ctx, file); err != nil {
 				return err
 			}
-			manifest[file.Name] = file.Size
+			digest = file.SHA256
+			info, err = os.Stat(target)
+			if err != nil {
+				return err
+			}
 		}
+		manifest[file.Name] = cachedDatabase{info.Size(), info.ModTime().UnixNano(), digest}
 		if err := ctx.Err(); err != nil {
 			return err
 		}

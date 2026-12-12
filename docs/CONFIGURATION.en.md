@@ -49,6 +49,10 @@ Key bindings must not conflict with reserved interface keys. Invalid settings ar
 
 Switching profiles preserves the last subscription update time. After a batch update, select a profile marked with `!` to see why it failed. Choose **Update** on that card to retry.
 
+Batch updates run sequentially with a 60-second limit per subscription. Press Esc to cancel the batch. After consecutive failures, the current TUI session waits 1, 2, 4, 8, then 16 minutes before retrying that subscription. Subsequent retries wait 30 minutes. Success resets the delay. Manual updates bypass it.
+
+If Termihomo cannot parse the active `profile.json`, switch profiles or import a replacement. Before replacing the file, Termihomo saves a copy named `profile.json.damaged-*` in the configuration directory. Keep it private because it may contain subscription credentials.
+
 A damaged inactive profile appears as **Damaged profile**. Other profiles remain available. Check the filename prefix on the card before pressing `d` and confirming deletion.
 
 ### Routing rules

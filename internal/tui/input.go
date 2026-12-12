@@ -329,7 +329,7 @@ func (m *model) handleKey(key, value string) tea.Cmd {
 		case "i":
 			m.openForm("Local YAML path", "")
 		case "u":
-			return m.updateAllProfiles(false)
+			return m.updateAllProfiles(nil)
 		case "enter":
 			return m.activateProfileCard()
 		}
@@ -739,14 +739,14 @@ func (m *model) activateProfileCard() tea.Cmd {
 	})
 }
 
-func (m *model) updateAllProfiles(dueOnly bool) tea.Cmd {
+func (m *model) updateAllProfiles(due map[string]bool) tea.Cmd {
 	if m.busy {
 		return nil
 	}
 	label := m.lang.Text("Update all profiles")
-	return m.profileTask(label, func(ctx context.Context) operation {
-		updated, failures, err := m.manager.UpdateProfiles(ctx, dueOnly)
-		return operation{label: label, err: err, profileFailures: failures,
+	return m.runProfileTask(label, func(ctx context.Context) operation {
+		updated, failures, err := m.manager.UpdateProfiles(ctx, due)
+		return operation{label: label, err: err, profileFailures: failures, due: due,
 			detail: fmt.Sprintf(m.lang.Text("%d updated · %d failed"), updated, len(failures))}
 	})
 }

@@ -1,6 +1,8 @@
 package i18n
 
 var zh = map[string]string{
+	"Active profile damaged. Switch profiles or import a replacement.": "当前配置损坏，请切换配置或重新导入。",
+
 	"Missing target":  "目标失效",
 	"Damaged profile": "配置损坏",
 

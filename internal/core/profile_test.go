@@ -158,7 +158,7 @@ func TestSubscriptionDownloadDoesNotBlockStop(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := m.UpdateProfiles(ctx, false)
+		_, _, err := m.UpdateProfiles(ctx, nil)
 		done <- err
 	}()
 	select {
@@ -305,7 +305,7 @@ func TestBatchRefreshSkipsDamagedEntry(t *testing.T) {
 	if err := atomicWrite(filepath.Join(m.libraryDir(), bad), []byte("{")); err != nil {
 		t.Fatal(err)
 	}
-	updated, failures, err := m.UpdateProfiles(t.Context(), false)
+	updated, failures, err := m.UpdateProfiles(t.Context(), nil)
 	if err != nil || updated != 1 || len(failures) != 1 || !errors.Is(failures[bad], invalidProfile) {
 		t.Fatalf("updated %d failures %v err %v", updated, failures, err)
 	}
@@ -318,5 +318,53 @@ func TestBatchRefreshSkipsDamagedEntry(t *testing.T) {
 	}
 	if _, err := m.libraryProfile(bad); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRecoverDamagedActiveProfile(t *testing.T) {
+	m := routingTestManager(t)
+	if err := atomicWrite(m.profilePath(), []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	good := profile{ProfileInfo: ProfileInfo{ID: strings.Repeat("a", 32), Source: "file"}, YAML: []byte(routingSource)}
+	if err := m.saveLibraryProfile(good); err != nil {
+		t.Fatal(err)
+	}
+	_, cards, err := m.ProfileLibrary()
+	if err == nil || len(cards) != 1 || cards[0].ID != good.ID {
+		t.Errorf("expected warning and usable library: %v %v", cards, err)
+	}
+	if err := m.ActivateProfile(t.Context(), good.ID); err != nil {
+		t.Fatal(err)
+	}
+	current, err := m.readProfile()
+	if err != nil || current.ID != good.ID {
+		t.Fatal("replacement not active")
+	}
+	paths, _ := filepath.Glob(m.profilePath() + ".damaged-*")
+	if len(paths) != 1 {
+		t.Fatal("missing recovery copy")
+	}
+	body, err := os.ReadFile(paths[0])
+	if err != nil || string(body) != "{" {
+		t.Fatal("damaged file not preserved")
+	}
+}
+
+func TestImportOverDamagedActiveProfile(t *testing.T) {
+	m := routingTestManager(t)
+	if err := atomicWrite(m.profilePath(), []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "new.yaml")
+	if err := os.WriteFile(path, []byte(routingSource), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ImportProfile(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	current, err := m.readProfile()
+	if err != nil || current.Name != "new.yaml" || string(current.YAML) != routingSource {
+		t.Fatalf("import failed: %v", err)
 	}
 }

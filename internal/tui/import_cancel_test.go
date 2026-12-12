@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/Nyakooo/termihomo/internal/core"
 )
 
 func TestQuitCancelsBusyImport(t *testing.T) {
@@ -148,4 +149,37 @@ func TestLateSnapshotCannotRestartWorkAfterQuit(t *testing.T) {
 	if m.busy {
 		t.Fatal("exit must not start another operation")
 	}
+}
+
+func TestAutoRetryPerProfile(t *testing.T) {
+	m := richModel()
+	now := time.Now()
+	m.snapshot.profiles = []core.ProfileInfo{{ID: "a", Source: "subscription"}, {ID: "b", Source: "subscription"}}
+	for _, minutes := range []int{1, 2, 4, 8, 16, 30, 30} {
+		m.recordProfileResult("a", errors.New("offline"), now)
+		now = now.Add(time.Duration(minutes) * time.Minute)
+		due := m.dueProfiles(now.Add(-time.Second))
+		if due["a"] || !due["b"] || !m.dueProfiles(now)["a"] {
+			t.Fatalf("retry window %d", minutes)
+		}
+	}
+	m.recordProfileResult("a", nil, now)
+	if !m.dueProfiles(now)["a"] || len(m.profileRetries) != 0 {
+		t.Fatal("success retained backoff")
+	}
+}
+
+func TestBatchContextHasNoSharedTimeout(t *testing.T) {
+	m := richModel()
+	cmd := m.runProfileTask("batch", func(ctx context.Context) operation {
+		if _, ok := ctx.Deadline(); ok {
+			t.Fatal("batch has shared deadline")
+		}
+		if ctx.Err() != context.Canceled {
+			t.Fatal("batch ignored cancellation")
+		}
+		return operation{}
+	})
+	m.cancelProfile()
+	cmd().(tea.BatchMsg)[0]()
 }
