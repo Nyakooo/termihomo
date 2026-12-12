@@ -52,12 +52,17 @@ func TestStartOnBootIsIndependentOfAutoRun(t *testing.T) {
 		!strings.Contains(string(body), " --boot-start ") {
 		t.Fatalf("invalid boot service %s: %q, %v", unit, body, err)
 	}
-	// Reading settings upgrades legacy units without enabling linger again.
+	// A settings read from another executable must not take over startup.
 	if err := os.WriteFile(unit, []byte("[Service]\nExecStart=old start\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("TERMIHOMO_TEST_LINGER", "no")
 	check("true", "true")
+	if got, err := os.ReadFile(unit); err != nil || string(got) != "[Service]\nExecStart=old start\n" {
+		t.Fatalf("settings read rewrote unit: %q %v", got, err)
+	}
+	t.Setenv("TERMIHOMO_TEST_LINGER", "yes")
+	set(startOnBootKey, "true")
 	repaired, err := os.ReadFile(unit)
 	if err != nil || !strings.Contains(string(repaired), " --boot-start ") {
 		t.Fatalf("legacy boot unit not repaired: %s %v", repaired, err)

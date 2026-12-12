@@ -237,3 +237,86 @@ func TestSubscriptionNetworkErrorsHideSubscriptionCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileNodeShapes(t *testing.T) {
+	for body, want := range map[string]int{
+		"proxies: [{name: a}, {name: b}]":                                2,
+		"proxies:\n  - name: a\n    alpn:\n      - h2\n      - http/1.1": 1,
+	} {
+		if got := countProfileNodes([]byte(body)); got != want {
+			t.Errorf("nodes = %d, want %d", got, want)
+		}
+	}
+}
+
+func TestActivationKeepsSubscriptionDue(t *testing.T) {
+	m := routingTestManager(t)
+	p := profile{ProfileInfo: ProfileInfo{ID: strings.Repeat("a", 32), Source: "subscription", Updated: time.Now().Add(-48 * time.Hour), Schedule: ProfileSchedule{Minutes: 60}}, YAML: []byte(routingSource)}
+	if err := m.saveLibraryProfile(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ActivateProfile(t.Context(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	q, err := m.readProfile()
+	if err != nil || !q.Updated.Equal(p.Updated) || !q.UpdateDue(time.Now()) {
+		t.Fatalf("activation changed update time: %v %v", q.Updated, err)
+	}
+}
+
+func TestBrokenLibraryEntry(t *testing.T) {
+	m := routingTestManager(t)
+	good := profile{ProfileInfo: ProfileInfo{ID: strings.Repeat("b", 32), Source: "file"}, YAML: []byte(routingSource)}
+	if err := m.saveLibraryProfile(good); err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Repeat("a", 32)
+	if err := atomicWrite(filepath.Join(m.libraryDir(), bad), []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	_, cards, err := m.ProfileLibrary()
+	if err != nil || len(cards) != 2 || !cards[0].Invalid || cards[0].ID != bad {
+		t.Fatalf("cards=%d err=%v", len(cards), err)
+	}
+	if err := m.ActivateProfile(t.Context(), good.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.DeleteBrokenProfile(good.ID); err == nil {
+		t.Fatal("removed active profile")
+	}
+	if err := m.DeleteBrokenProfile(bad); err != nil {
+		t.Fatal(err)
+	}
+	current, cards, err := m.ProfileLibrary()
+	if err != nil || len(cards) != 1 || current.ID != good.ID {
+		t.Fatalf("unexpected library after removal: %v %v", cards, err)
+	}
+}
+
+func TestBatchRefreshSkipsDamagedEntry(t *testing.T) {
+	m := routingTestManager(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(routingSource)) }))
+	defer server.Close()
+	good := profile{ProfileInfo: ProfileInfo{ID: strings.Repeat("b", 32), Source: "subscription", Name: "saved"}, URL: server.URL}
+	if err := m.saveLibraryProfile(good); err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Repeat("a", 32)
+	if err := atomicWrite(filepath.Join(m.libraryDir(), bad), []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	updated, failures, err := m.UpdateProfiles(t.Context(), false)
+	if err != nil || updated != 1 || len(failures) != 1 || !errors.Is(failures[bad], invalidProfile) {
+		t.Fatalf("updated %d failures %v err %v", updated, failures, err)
+	}
+	good.ID = bad
+	if err := m.saveLibraryProfile(good); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.DeleteBrokenProfile(bad); err == nil {
+		t.Fatal("stale confirmation deleted repaired profile")
+	}
+	if _, err := m.libraryProfile(bad); err != nil {
+		t.Fatal(err)
+	}
+}

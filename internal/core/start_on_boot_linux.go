@@ -31,9 +31,7 @@ func (m Manager) startOnBoot() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// Repair older units that called plain `start`, so boot-only error handling
-	// also applies after an upgrade without toggling the startup setting.
-	return true, m.writeBootUnit()
+	return true, nil
 }
 
 func (m Manager) setStartOnBoot(ctx context.Context, enabled bool) error {

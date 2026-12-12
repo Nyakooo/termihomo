@@ -45,6 +45,12 @@ keys:
 
 Key bindings must not conflict with reserved interface keys. Invalid settings are reported when the TUI starts.
 
+### Profiles and subscriptions
+
+Switching profiles preserves the last subscription update time. After a batch update, select a profile marked with `!` to see why it failed. Choose **Update** on that card to retry.
+
+A damaged inactive profile appears as **Damaged profile**. Other profiles remain available. Check the filename prefix on the card before pressing `d` and confirming deletion.
+
 ### Routing rules
 
 Open **Profile → Routing rules** to manage custom rules for the active profile without editing the generated `mihomo/config.yaml`.
@@ -55,7 +61,7 @@ Open **Profile → Routing rules** to manage custom rules for the active profile
 - `Ctrl+S` (**Save and apply**) validates the complete configuration before saving and hot applying it. Failures show the error and keep your draft. Normal application failures restore the previous configuration and runtime settings. If a communication failure leaves the running state unconfirmed, the error asks you to restart the core; it does not automatically close all connections.
 - `Ctrl+R` resets the draft to the active profile's saved rules. Stale drafts cannot overwrite a switched or updated profile.
 
-Rules are stored in each profile's `custom_rules` field and prepended to the original rules in list order. Disabled rules remain saved but are omitted from the generated rules. Restarting, subscription updates, and switching profiles retain each profile's own rules. If an update removes a referenced proxy group, the update fails and keeps the previous profile; adjust the custom rule target first.
+Rules are stored in each profile's `custom_rules` field and prepended to the original rules in list order. Disabled rules remain saved but are omitted from the generated rules. Restarting, subscription updates, and switching profiles retain each profile's own rules. If an update removes a group used by an enabled rule, the update fails and the previous profile stays in place. Disabled rules allow the update to proceed. Choose a valid target before enabling a rule marked **Missing target**.
 
 For example, to route a service through a proxy group, add a `DOMAIN` rule for `mail.example.com`, select the desired group from the target list, and select a node in that group on the Proxies page. Do not include a port in domain values. Save and apply, choose **Rule mode** on the overview, and reconnect the affected application or service. Rules participate in routing only in Rule mode; existing connections may keep their previous route.
 
@@ -69,6 +75,8 @@ Press Enter on a Boolean setting in **Tools → General** to toggle it.
 | Start on boot | Start the managed core when the computer boots. Registering the pre-login task on Windows requires administrator privileges |
 | Close connections on node change | Close all active Mihomo connections after a manual node change. Off by default |
 | System tray | Keep a tray item running when a tray host is available. Off by default |
+
+To repair startup entries, run Termihomo from its installed location and turn **Start on boot** off and back on.
 
 System proxy, TUN, and LAN proxy switches are saved and reapplied on boot, auto-run, and resume. Stopping or pausing the proxy preserves these preferences. Core restarts and configuration reloads also retain the LAN proxy state.
 

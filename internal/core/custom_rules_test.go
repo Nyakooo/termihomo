@@ -86,7 +86,7 @@ func TestValidateCustomRules(t *testing.T) {
 		{Type: "DST-PORT", Value: "65536", Target: "DIRECT"},
 		{Type: "DST-PORT", Value: "0993", Target: "DIRECT"},
 		{Type: "MATCH", Value: "anything", Target: "DIRECT"},
-		{Type: "DOMAIN", Value: "a.com", Target: "missing", Disabled: true},
+		{Type: "DOMAIN", Value: "a.com", Target: "missing"},
 	} {
 		if err := ValidateCustomRules([]CustomRule{r}, targets); err == nil {
 			t.Errorf("accepted %+v", r)
@@ -244,6 +244,17 @@ func TestRoutingUpdateMissingTargetRejected(t *testing.T) {
 	got, _ := m.readProfile()
 	if !reflect.DeepEqual(got, p) {
 		t.Fatal("failed update changed profile")
+	}
+	for i := range p.CustomRules {
+		p.CustomRules[i].Disabled = true
+	}
+	saveRoutingProfile(t, m, p)
+	if err := m.updateProfileCandidate(t.Context(), p, next, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.readProfile()
+	if err != nil || !reflect.DeepEqual(got.CustomRules, p.CustomRules) {
+		t.Fatalf("lost disabled rules: %v", err)
 	}
 }
 

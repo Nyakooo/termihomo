@@ -313,3 +313,51 @@ func TestRoutingCopyIPOptionsAndCancelSave(t *testing.T) {
 		t.Fatal("cancel did not retain draft")
 	}
 }
+
+func TestDisabledMissingTarget(t *testing.T) {
+	m := routingModel()
+	m.routingDraft.Custom = []core.CustomRule{{Type: "DOMAIN", Value: "example.com", Target: "retired", Disabled: true}}
+	if !strings.Contains(strings.Join(m.routingPageView(20), "\n"), m.lang.Text("Missing target")) {
+		t.Fatal("missing target not marked")
+	}
+	m.routingKey("space")
+	if !m.routingDraft.Custom[0].Disabled || m.routingError == "" {
+		t.Fatal("enabled rule with missing target")
+	}
+}
+
+func TestBrokenProfileCard(t *testing.T) {
+	m := richModel()
+	m.page = profiles
+	m.snapshot.profiles = []core.ProfileInfo{{Invalid: true, ID: strings.Repeat("a", 32), Name: "aaaaaaaa"}}
+	if !strings.Contains(strings.Join(m.profilesPage(20), "\n"), m.lang.Text("Damaged profile")) {
+		t.Fatal("missing warning")
+	}
+	if m.activateProfileCard() != nil {
+		t.Fatal("activated damaged profile")
+	}
+	m.profileCardAction("d")
+	if m.confirm == nil || !strings.Contains(m.confirmLabel, "aaaaaaaa") {
+		t.Fatal("expected deletion confirmation")
+	}
+}
+
+func TestBatchProfileErrorsFollowSelectionAndRetry(t *testing.T) {
+	m := richModel()
+	m.page = profiles
+	m.width = 80
+	m.snapshot.profiles = []core.ProfileInfo{{ID: "a", Name: "First"}, {ID: "b", Name: "Second"}}
+	m.Update(operation{profileFailures: map[string]error{"a": errors.New("offline"), "b": errors.New("timeout")}})
+	for index, want := range []string{"First · offline", "Second · timeout"} {
+		m.cursor = index
+		if line := m.profilesPage(20)[1]; !strings.Contains(line, want) {
+			t.Fatalf("selected %d: %q", index, line)
+		}
+	}
+	m.cardUpdating = true
+	m.updatingProfileID = "b"
+	m.Update(operation{})
+	if m.profilesPage(20)[1] != "" || m.profileFailures["a"] == nil {
+		t.Fatal("retry should clear only the successful card")
+	}
+}

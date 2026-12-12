@@ -72,10 +72,11 @@ type clipboardMsg struct {
 type profileSpin uint64
 
 type operation struct {
-	routing bool
-	label   string
-	detail  string
-	err     error
+	profileFailures map[string]error
+	routing         bool
+	label           string
+	detail          string
+	err             error
 }
 
 type hitKind int
@@ -180,6 +181,7 @@ type model struct {
 	retryProfileSource       string
 	cardUpdating             bool
 	updatingProfileID        string
+	profileFailures          map[string]error
 	connectionSelection      map[string]bool
 	requests                 requestState
 	services                 servicePanel
@@ -514,6 +516,18 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cancelProfile = nil
 		}
 		m.profileCancelling = false
+		if msg.profileFailures != nil {
+			m.profileFailures = msg.profileFailures
+		} else if m.cardUpdating && !profileCancelled {
+			if msg.err == nil {
+				delete(m.profileFailures, m.updatingProfileID)
+			} else {
+				if m.profileFailures == nil {
+					m.profileFailures = make(map[string]error)
+				}
+				m.profileFailures[m.updatingProfileID] = msg.err
+			}
+		}
 		m.profileUpdating, m.cardUpdating = false, false
 		m.busy = false
 		m.cancelStartupInstall = nil

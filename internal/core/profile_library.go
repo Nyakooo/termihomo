@@ -42,23 +42,17 @@ func (m Manager) libraryIDs() ([]string, error) {
 	return ids, nil
 }
 
-func (m Manager) libraryProfiles() ([]profile, error) {
-	ids, err := m.libraryIDs()
-	if err != nil {
-		return nil, err
+const invalidProfile = i18n.Message("cannot read the saved profile")
+
+func (m Manager) libraryProfile(id string) (profile, error) {
+	if _, err := hex.DecodeString(id); len(id) != 32 || err != nil {
+		return profile{}, i18n.Message("Profile no longer exists")
 	}
-	records := make([]profile, 0, len(ids))
-	for _, id := range ids {
-		item, err := readProfileAt(filepath.Join(m.libraryDir(), id))
-		if err != nil {
-			return nil, err
-		}
-		if item.ID != id {
-			return nil, i18n.Message("cannot read the saved profile")
-		}
-		records = append(records, item)
+	item, err := readProfileAt(filepath.Join(m.libraryDir(), id))
+	if err == nil && item.ID != id {
+		return profile{}, invalidProfile
 	}
-	return records, nil
+	return item, err
 }
 
 func (m Manager) findProfile(id string) (profile, bool, error) {
@@ -66,21 +60,21 @@ func (m Manager) findProfile(id string) (profile, bool, error) {
 	if err != nil || current.ID == id {
 		return current, true, err
 	}
-	if len(id) == 32 {
-		if _, err := hex.DecodeString(id); err == nil {
-			item, err := readProfileAt(filepath.Join(m.libraryDir(), id))
-			if err == nil && item.ID == id {
-				return item, false, nil
-			}
-			if !errors.Is(err, os.ErrNotExist) {
-				if err != nil {
-					return profile{}, false, err
-				}
-				return profile{}, false, i18n.Message("cannot read the saved profile")
-			}
-		}
+	item, err := m.libraryProfile(id)
+	if errors.Is(err, os.ErrNotExist) {
+		err = i18n.Message("Profile no longer exists")
 	}
-	return profile{}, false, i18n.Message("Profile no longer exists")
+	return item, false, err
+}
+
+func (m Manager) DeleteBrokenProfile(id string) error {
+	return m.withLock(func() error {
+		_, active, err := m.findProfile(id)
+		if active || !errors.Is(err, invalidProfile) {
+			return i18n.Message("Profile changed during the update. Run the command again.")
+		}
+		return os.Remove(filepath.Join(m.libraryDir(), id))
+	})
 }
 
 func (m Manager) UpdateSavedProfile(ctx context.Context, id string) error {
@@ -133,7 +127,7 @@ func (m Manager) updateProfileCandidate(ctx context.Context, item, next profile,
 			return i18n.Message("Settings changed during the update. Run the command again.")
 		}
 		if active {
-			return m.applyProfileCandidate(ctx, next, true)
+			return m.commitDownloadedProfile(ctx, next)
 		}
 		reportProfileProgress(ctx, "Saving profile")
 		return m.saveValidatedProfile(next)
@@ -165,24 +159,27 @@ func (m Manager) DeleteProfile(ctx context.Context, id string) error {
 			return i18n.Message("Profile no longer exists")
 		}
 		if active {
-			items, err := m.libraryProfiles()
+			ids, err := m.libraryIDs()
 			if err != nil {
 				return err
 			}
-			switched := false
-			for _, candidate := range items {
-				if candidate.ID != id {
-					if err := m.applyProfile(ctx, candidate); err != nil {
-						return err
-					}
-					switched = true
-					break
+			var replacement profile
+			for _, other := range ids {
+				if other == id {
+					continue
 				}
-			}
-			if !switched {
-				if err := m.applyProfile(ctx, profile{}); err != nil {
+				candidate, err := m.libraryProfile(other)
+				if errors.Is(err, invalidProfile) || errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err != nil {
 					return err
 				}
+				replacement = candidate
+				break
+			}
+			if err := m.applyProfile(ctx, replacement); err != nil {
+				return err
 			}
 		}
 		if id == "" {
@@ -274,11 +271,10 @@ func (m Manager) ProfileLibrary() (ProfileInfo, []ProfileInfo, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil {
+		if errors.Is(err, invalidProfile) || (err == nil && item.ID != id) {
+			item = ProfileInfo{ID: id, Name: id[:8], Invalid: true}
+		} else if err != nil {
 			return current, nil, err
-		}
-		if item.ID != id {
-			return current, nil, i18n.Message("cannot read the saved profile")
 		}
 		result = append(result, item)
 	}
@@ -352,7 +348,7 @@ func (m Manager) AddProfile(ctx context.Context, source, name string, local bool
 		rand.Read(id[:])
 		next.ID = hex.EncodeToString(id[:])
 		if current.Source == "" {
-			return m.applyProfileCandidate(ctx, next, true)
+			return m.commitDownloadedProfile(ctx, next)
 		}
 		reportProfileProgress(ctx, "Saving profile")
 		return m.saveValidatedProfile(next)
@@ -374,61 +370,70 @@ func (m Manager) ActivateProfile(ctx context.Context, id string) error {
 		if err != nil || id == current.ID {
 			return err
 		}
-		items, err := m.libraryProfiles()
+		item, err := m.libraryProfile(id)
+		if errors.Is(err, os.ErrNotExist) {
+			return i18n.Message("Profile no longer exists")
+		}
 		if err != nil {
 			return err
 		}
-		for _, item := range items {
-			if item.ID != id {
-				continue
-			}
-			if current.Source != "" {
-				if current.ID == "" {
-					var id [16]byte
-					rand.Read(id[:])
-					current.ID = hex.EncodeToString(id[:])
-					body, err := json.Marshal(current)
-					if err != nil {
-						return err
-					}
-					if err := atomicWrite(m.profilePath(), body); err != nil {
-						return err
-					}
+		if current.Source != "" {
+			if current.ID == "" {
+				var id [16]byte
+				rand.Read(id[:])
+				current.ID = hex.EncodeToString(id[:])
+				body, err := json.Marshal(current)
+				if err != nil {
+					return err
 				}
-				if err := m.saveLibraryProfile(current); err != nil {
+				if err := atomicWrite(m.profilePath(), body); err != nil {
 					return err
 				}
 			}
-			return m.applyProfile(ctx, item)
+			if err := m.saveLibraryProfile(current); err != nil {
+				return err
+			}
 		}
-		return i18n.Message("Profile no longer exists")
+		return m.applyProfile(ctx, item)
 	})
 }
 
-func (m Manager) UpdateProfiles(ctx context.Context, dueOnly bool) (updated, failed int, err error) {
+func (m Manager) UpdateProfiles(ctx context.Context, dueOnly bool) (updated int, failures map[string]error, err error) {
 	current, err := m.readProfile()
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
-	items, err := m.libraryProfiles()
+	ids, err := m.libraryIDs()
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
-	for index, item := range append([]profile{current}, items...) {
+	failures = make(map[string]error)
+	for index, id := range append([]string{current.ID}, ids...) {
 		if ctx.Err() != nil {
 			break
 		}
-		if item.URL == "" || (index > 0 && item.ID == current.ID) {
-			continue
+		item := current
+		if index > 0 {
+			if id == current.ID {
+				continue
+			}
+			item, err = m.libraryProfile(id)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				failures[id] = err
+				continue
+			}
 		}
-		if dueOnly && !item.UpdateDue(time.Now()) {
+		if item.URL == "" || (dueOnly && !item.UpdateDue(time.Now())) {
 			continue
 		}
 		if err := m.updateSavedProfile(ctx, item, index == 0); err != nil {
-			failed++
+			failures[id] = err
 		} else {
 			updated++
 		}
 	}
-	return updated, failed, ctx.Err()
+	return updated, failures, ctx.Err()
 }

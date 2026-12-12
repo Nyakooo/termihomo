@@ -137,9 +137,6 @@ func (m Manager) ToolSettings() (map[string]string, error) {
 	if err != nil {
 		return values, err
 	}
-	if err := m.syncDesktopStartup(enabled); err != nil {
-		return values, err
-	}
 	values[startOnBootKey] = strconv.FormatBool(enabled)
 	return values, nil
 }

@@ -691,6 +691,9 @@ func (m *model) profileCardAction(key string) tea.Cmd {
 		return nil
 	}
 	item := items[min(m.cursor, len(items)-1)]
+	if item.Invalid && key != "d" {
+		return nil
+	}
 	switch key {
 	case "e":
 		link, err := m.manager.ProfileEditLink(item.ID)
@@ -705,7 +708,12 @@ func (m *model) profileCardAction(key string) tea.Cmd {
 		m.focusSubscriptionName(true)
 	case "d":
 		m.confirmLabel = fmt.Sprintf(m.lang.Text("Delete profile %s"), safe(item.Name))
-		m.confirm = func() error { return m.manager.DeleteProfile(m.ctx, item.ID) }
+		m.confirm = func() error {
+			if item.Invalid {
+				return m.manager.DeleteBrokenProfile(item.ID)
+			}
+			return m.manager.DeleteProfile(m.ctx, item.ID)
+		}
 	case "s":
 		if item.Source != "subscription" {
 			return nil
@@ -723,7 +731,7 @@ func (m *model) activateProfileCard() tea.Cmd {
 		return nil
 	}
 	item := items[min(m.cursor, len(items)-1)]
-	if item.Active {
+	if item.Active || item.Invalid {
 		return nil
 	}
 	return m.profileAction(m.lang.Text("Switch profile"), func(ctx context.Context) error {
@@ -737,9 +745,9 @@ func (m *model) updateAllProfiles(dueOnly bool) tea.Cmd {
 	}
 	label := m.lang.Text("Update all profiles")
 	return m.profileTask(label, func(ctx context.Context) operation {
-		updated, failed, err := m.manager.UpdateProfiles(ctx, dueOnly)
-		return operation{label: label, err: err,
-			detail: fmt.Sprintf(m.lang.Text("%d updated · %d failed"), updated, failed)}
+		updated, failures, err := m.manager.UpdateProfiles(ctx, dueOnly)
+		return operation{label: label, err: err, profileFailures: failures,
+			detail: fmt.Sprintf(m.lang.Text("%d updated · %d failed"), updated, len(failures))}
 	})
 }
 

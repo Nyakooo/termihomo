@@ -1,6 +1,9 @@
 package i18n
 
 var zh = map[string]string{
+	"Missing target":  "目标失效",
+	"Damaged profile": "配置损坏",
+
 	"This rule type or its options cannot be copied in this version":                                                                         "此规则类型或附加选项无法在当前版本完整复制",
 	"Rule apply failed; previous saved configuration was restored, but the running state is unconfirmed. Restart Mihomo before retrying: %s": "规则应用失败；已恢复原配置文件，但无法确认当前运行状态。请重启 Mihomo 后再重试：%s",
 

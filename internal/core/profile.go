@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -21,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Nyakooo/termihomo/internal/i18n"
+	"go.yaml.in/yaml/v3"
 )
 
 type SubscriptionQuota struct {
@@ -53,6 +53,7 @@ type ProfileInfo struct {
 	Added      time.Time          `json:"added,omitzero"`
 	Schedule   ProfileSchedule    `json:"schedule,omitzero"`
 	ID         string             `json:"id,omitempty"`
+	Invalid    bool               `json:"-"`
 	Active     bool               `json:"-"`
 	CustomName string             `json:"custom_name,omitempty"`
 	Name       string             `json:"name,omitempty"`
@@ -99,7 +100,7 @@ func decodeSavedProfile(file io.Reader) (profile, error) {
 		return current, err
 	}
 	if err := json.Unmarshal(body, &current); err != nil {
-		return current, i18n.Message("cannot read the saved profile")
+		return current, invalidProfile
 	}
 	return current, nil
 }
@@ -125,33 +126,14 @@ func (current profile) summary() ProfileInfo {
 	return info
 }
 
-// countProfileNodes counts top-level entries of the proxies list without
-// parsing the whole document; profiles are re-read on every refresh.
 func countProfileNodes(body []byte) int {
-	count := 0
-	inProxies := false
-	scanner := bufio.NewScanner(bytes.NewReader(body))
-	scanner.Buffer(make([]byte, 64*1024), len(body)+1)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if !inProxies {
-			if strings.HasPrefix(line, "proxies:") {
-				inProxies = true
-			}
-			continue
-		}
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "-") {
-			break
-		}
-		if strings.HasPrefix(trimmed, "- ") || trimmed == "-" {
-			count++
-		}
+	var doc struct {
+		Proxies []struct{} `yaml:"proxies"`
 	}
-	return count
+	if yaml.Unmarshal(body, &doc) != nil {
+		return 0
+	}
+	return len(doc.Proxies)
 }
 
 // maskedURL keeps a subscription recognizable without exposing credentials that
@@ -457,14 +439,18 @@ func parseSubscriptionQuota(header string) *SubscriptionQuota {
 }
 
 func (m Manager) applyProfile(ctx context.Context, next profile) error {
-	return m.applyProfileCandidate(ctx, next, false)
+	return m.commitProfileCandidate(ctx, next, false, m.failProfileChange)
 }
 
-func (m Manager) applyProfileCandidate(ctx context.Context, next profile, validated bool) error {
-	return m.commitProfileCandidate(ctx, next, validated, m.failProfileChange, false)
+func (m Manager) commitDownloadedProfile(ctx context.Context, next profile) error {
+	if next.Added.IsZero() {
+		next.Added = next.addedAt()
+	}
+	next.Updated = time.Now()
+	return m.commitProfileCandidate(ctx, next, true, m.failProfileChange)
 }
 
-func (m Manager) commitProfileCandidate(ctx context.Context, next profile, validated bool, rollback func(instance, profileChange, error) error, rulesOnly bool) error {
+func (m Manager) commitProfileCandidate(ctx context.Context, next profile, validated bool, rollback func(instance, profileChange, error) error) error {
 	if _, err := os.Stat(m.binary()); errors.Is(err, os.ErrNotExist) {
 		return i18n.Message("install Mihomo before importing a profile")
 	} else if err != nil {
@@ -505,12 +491,6 @@ func (m Manager) commitProfileCandidate(ctx context.Context, next profile, valid
 	reportProfileProgress(ctx, "Saving profile")
 	if next.Added.IsZero() {
 		next.Added = next.addedAt()
-	}
-	if !rulesOnly {
-		next.Updated = time.Now()
-	}
-	if next.Added.IsZero() {
-		next.Added = next.Updated
 	}
 	next.Nodes = countProfileNodes(next.YAML)
 	record, err := json.Marshal(next)

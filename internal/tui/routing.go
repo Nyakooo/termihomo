@@ -61,6 +61,9 @@ func (m *model) routingPageView(height int) []string {
 			enabled := "on"
 			if r.Disabled {
 				enabled = "off"
+				if !slices.Contains(m.routingDraft.Targets, r.Target) {
+					enabled = "Missing target"
+				}
 			}
 			text := fmt.Sprintf("%d [%s] %s,%s → %s", i+1, m.lang.Text(enabled), r.Type, r.Value, r.Target)
 			if r.NoResolve {
@@ -189,7 +192,13 @@ func (m *model) routingKey(key string) tea.Cmd {
 		}
 	case "space":
 		if m.cursor < n {
-			m.routingDraft.Custom[m.cursor].Disabled = !m.routingDraft.Custom[m.cursor].Disabled
+			rule := &m.routingDraft.Custom[m.cursor]
+			if rule.Disabled && !slices.Contains(m.routingDraft.Targets, rule.Target) {
+				m.routingError = m.lang.Text("Unknown rule target")
+				return nil
+			}
+			rule.Disabled = !rule.Disabled
+			m.routingError = ""
 			m.routingDirty = true
 		}
 	case "alt+up", "alt+down":

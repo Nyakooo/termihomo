@@ -36,11 +36,17 @@ func TestDesktopTrayStartupRegistration(t *testing.T) {
 			t.Fatalf("startup entry missing %q: %s", want, body)
 		}
 	}
-	// Upgrades must repair a pre-existing boot service without toggling it.
+	// Only an explicit registration may recreate a missing desktop entry.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.ToolSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("query recreated desktop entry: %v", err)
+	}
+	if err := m.SetToolSetting(t.Context(), startOnBootKey, "true"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); err != nil {

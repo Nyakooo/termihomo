@@ -105,7 +105,7 @@ func (m Manager) RoutingRules() (RoutingRules, error) {
 func ValidateCustomRules(rules []CustomRule, targets []string) error {
 	seen := map[string]bool{}
 	for _, r := range rules {
-		if !slices.Contains(targets, r.Target) || strings.ContainsAny(r.Target, ",\r\n") {
+		if r.Target == "" || (!r.Disabled && !slices.Contains(targets, r.Target)) || strings.ContainsAny(r.Target, ",\r\n") {
 			return i18n.Message("Unknown rule target")
 		}
 		valid := false
@@ -226,7 +226,7 @@ func (m Manager) SaveRoutingRules(ctx context.Context, draft RoutingRules) error
 		if !reflect.DeepEqual(settings, currentSettings) {
 			return i18n.Message("Settings changed during the update. Run the command again.")
 		}
-		return m.commitProfileCandidate(ctx, p, true, m.failRoutingChange, true)
+		return m.commitProfileCandidate(ctx, p, true, m.failRoutingChange)
 	})
 }
 

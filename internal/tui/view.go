@@ -1319,6 +1319,10 @@ func (m *model) profilesPage(height int) []string {
 	if len(items) == 0 {
 		return append(lines, s.dim(m.lang.Text("No active profile")))
 	}
+	selected := items[min(m.cursor, len(items)-1)]
+	if err := m.profileFailures[selected.ID]; err != nil && m.snapshot.profileErr == nil {
+		lines[1] = s.err(clip(safe(selected.Name)+" · "+safe(m.lang.Error(err)), m.width))
+	}
 	cols := min(2, max(1, (m.width+2)/34))
 	cardWidth := (m.width - 2*(cols-1)) / cols
 	const cardHeight = 6
@@ -1334,6 +1338,9 @@ func (m *model) profilesPage(height int) []string {
 			if item.Active {
 				title, color = "✓ "+title, s.p.ok
 			}
+			if m.profileFailures[item.ID] != nil {
+				title, color = "! "+title, s.p.err
+			}
 			if i == m.cursor {
 				title, color = "› "+title, s.p.acc
 			}
@@ -1345,7 +1352,11 @@ func (m *model) profilesPage(height int) []string {
 			if item.Source == "subscription" {
 				actions = append(actions, control{"s", "Update"})
 			}
-			if cardWidth < 36 && m.lang.Text("Edit") == "Edit" {
+			if item.Invalid {
+				data[0] = s.err(m.lang.Text("Damaged profile"))
+				data[3] = ""
+				actions = []control{{"d", "Delete"}}
+			} else if cardWidth < 36 && m.lang.Text("Edit") == "Edit" {
 				actions[1].label = "Del"
 				if len(actions) == 3 {
 					actions[2].label = "Sync"
