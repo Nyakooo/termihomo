@@ -5,6 +5,8 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import shutil
+import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1] / "internal/core/geodata"
@@ -43,13 +45,28 @@ def main():
         results = list(pool.map(fetch, [assets[name] for name in NAMES]))
     base = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/master/"
     license_body, readme = get(base + "LICENSE"), get(base + "README.md")
-    # Download and verify everything before changing the checked-in snapshot.
-    for entry, compressed in results:
-        (ROOT / (entry["name"] + ".gz")).write_bytes(compressed)
+    upstream = "\n".join(line.rstrip() for line in readme.decode().splitlines()).rstrip() + "\n"
+    manifest = json.dumps([entry for entry, _ in results], indent=2) + "\n"
+    backup = ROOT.with_name("geodata.previous")
+    if backup.exists():
+        raise FileExistsError(f"Check previous snapshot before updating: {backup}")
+    with tempfile.TemporaryDirectory(dir=ROOT.parent) as tmp:
+        staged = Path(tmp) / ROOT.name
+        shutil.copytree(ROOT, staged)
+        for entry, compressed in results:
+            (staged / (entry["name"] + ".gz")).write_bytes(compressed)
+        (staged / "LICENSE").write_bytes(license_body)
+        (staged / "UPSTREAM.md").write_bytes(upstream.encode())
+        (staged / "manifest.json").write_bytes(manifest.encode())
+        ROOT.rename(backup)
+        try:
+            staged.rename(ROOT)
+        except BaseException:
+            backup.rename(ROOT)
+            raise
+        shutil.rmtree(backup)
+    for entry, _ in results:
         print(entry["name"], entry["size"], entry["sha256"])
-    (ROOT / "LICENSE").write_bytes(license_body)
-    (ROOT / "UPSTREAM.md").write_text("\n".join(line.rstrip() for line in readme.decode().splitlines()).rstrip() + "\n")
-    (ROOT / "manifest.json").write_text(json.dumps([entry for entry, _ in results], indent=2) + "\n")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,15 @@
 $ErrorActionPreference = 'Stop'
+$apiOptions = @{ TimeoutSec = 30 }
+$requestOptions = @{ TimeoutSec = 300 }
+if ((Get-Command Invoke-WebRequest).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+    $apiOptions.OperationTimeoutSeconds = 30
+    $requestOptions.TimeoutSec = 10
+    $requestOptions.OperationTimeoutSeconds = 300
+}
+if ($PSVersionTable.PSVersion.Major -ge 7) {
+    $requestOptions.MaximumRetryCount = 2
+    $requestOptions.RetryIntervalSec = 2
+}
 $repo = 'Nyakooo/termihomo'
 $api = "https://api.github.com/repos/$repo"
 $headers = @{ Accept = 'application/vnd.github+json' }
@@ -13,7 +24,7 @@ $arch = switch ($machine) {
 }
 $name = "termihomo-windows-$arch.exe"
 try {
-    $release = Invoke-RestMethod -Uri "$api/releases/latest" -Headers $headers
+    $release = Invoke-RestMethod @apiOptions -Uri "$api/releases/latest" -Headers $headers
 } catch {
     if ($token -or $_.Exception.Response.StatusCode -ne 404 -or -not (Get-Command gh -ErrorAction SilentlyContinue)) {
         throw
@@ -21,9 +32,9 @@ try {
     $token = gh auth token
     if ($LASTEXITCODE -ne 0 -or -not $token) { throw 'Could not read the GitHub CLI token.' }
     $headers.Authorization = "Bearer $token"
-    $release = Invoke-RestMethod -Uri "$api/releases/latest" -Headers $headers
+    $release = Invoke-RestMethod @apiOptions -Uri "$api/releases/latest" -Headers $headers
 }
-if ($release.tag_name -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+if ($release.tag_name -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
     throw 'GitHub did not return a stable Termihomo release.'
 }
 
@@ -31,12 +42,12 @@ function Get-ReleaseFile($Name, $Path) {
     $files = @($release.assets | Where-Object { $_.name -ceq $Name })
     if ($files.Count -ne 1) { throw "Expected one release asset named $Name." }
     if ($token) {
-        Invoke-WebRequest -UseBasicParsing -Uri "$api/releases/assets/$($files[0].id)" -Headers @{
+        Invoke-WebRequest @requestOptions -UseBasicParsing -Uri "$api/releases/assets/$($files[0].id)" -Headers @{
             Authorization = "Bearer $token"; Accept = 'application/octet-stream'
         } -OutFile $Path
     } else {
         $uri = "https://github.com/$repo/releases/download/$($release.tag_name)/$Name"
-        Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $Path
+        Invoke-WebRequest @requestOptions -UseBasicParsing -Uri $uri -OutFile $Path
     }
 }
 
@@ -50,6 +61,7 @@ $sums = Join-Path $dest ".termihomo-$suffix.sha256"
 $backup = Join-Path $dest ".termihomo-$suffix.old"
 try {
     Get-ReleaseFile $name $staged
+    if ((Get-Item -LiteralPath $staged -Force).Length -eq 0) { throw 'Empty Termihomo executable.' }
     Get-ReleaseFile 'SHA256SUMS' $sums
     $pattern = '^([A-Fa-f0-9]{64})\s+\*?' + [Regex]::Escape($name) + '$'
     $entries = @(Get-Content -LiteralPath $sums | Select-String -Pattern $pattern -CaseSensitive)
@@ -60,13 +72,13 @@ try {
     }
     if (Test-Path -LiteralPath $target) {
         [IO.File]::Replace($staged, $target, $backup)
-        Remove-Item -LiteralPath $backup
+        Remove-Item -Force -LiteralPath $backup
     } else {
         [IO.File]::Move($staged, $target)
     }
 } finally {
     foreach ($path in @($staged, $sums)) {
-        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+        if (Test-Path -LiteralPath $path) { Remove-Item -Force -LiteralPath $path }
     }
 }
 

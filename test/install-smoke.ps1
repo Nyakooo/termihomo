@@ -25,6 +25,13 @@ try {
     & ./install.ps1
     $installed = Join-Path $env:TERMIHOMO_INSTALL_DIR 'termihomo.exe'
     if ((Get-FileHash -LiteralPath $installed).Hash -ne $hash) { throw 'Installed executable differs.' }
+    [IO.File]::WriteAllBytes($payload, [byte[]]@())
+    try {
+        & ./install.ps1
+        throw 'Installer accepted an empty executable.'
+    } catch {
+        if ($_.Exception.Message -ne 'Empty Termihomo executable.') { throw }
+    }
     Set-Content -LiteralPath $payload -Value 'invalid binary'
     try {
         & ./install.ps1

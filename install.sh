@@ -39,7 +39,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 # Resolve the public release link once, then fetch both assets from that tag.
-if release=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest" 2>/dev/null) &&
+if release=$(curl -fsSLI -o /dev/null -w '%{url_effective}' --connect-timeout 10 --max-time 30 --retry 2 "https://github.com/$repo/releases/latest" 2>/dev/null) &&
     [ "${release%/*}" = "https://github.com/$repo/releases/tag" ]; then
     tag=${release##*/}
     public=1
@@ -57,8 +57,8 @@ if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
 fi
 if [ "$public" = 1 ]; then
     base="https://github.com/$repo/releases/download/$tag"
-    curl -fsSL "$base/$asset" -o "$tmp/$asset"
-    curl -fsSL "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
+    curl -fsSL --connect-timeout 10 --max-time 300 --retry 2 "$base/$asset" -o "$tmp/$asset"
+    curl -fsSL --connect-timeout 10 --max-time 300 --retry 2 "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
 else
     gh release download "$tag" --repo "$repo" --dir "$tmp" --pattern "$asset" --pattern SHA256SUMS
 fi
@@ -79,7 +79,7 @@ if [ "${output%% *}" != "$expected" ]; then
 fi
 
 mkdir -p "$dest"
-dest=$(cd "$dest" && pwd -P)
+dest=$(CDPATH= cd "$dest" && pwd -P)
 staged=$(mktemp "$dest/.termihomo-install.XXXXXXXX")
 tar -xOzf "$tmp/$asset" "$member" > "$staged"
 test -s "$staged"

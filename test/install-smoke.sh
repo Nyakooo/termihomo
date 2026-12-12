@@ -15,10 +15,21 @@ mkdir "$fixture/bin"
 cat > "$fixture/bin/curl" <<'MOCK'
 #!/bin/sh
 set -eu
-case "$2" in
-    */releases/download/v1.2.3/*) test "$3" = -o; cp "$TERMIHOMO_TEST_FIXTURE/${2##*/}" "$4" ;;
+mode=$1
+shift
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --connect-timeout|--max-time|--retry|-o|-w) shift 2 ;;
+        *) break ;;
+    esac
+done
+case "$mode" in
+    -fsSL)
+        case "$1" in */releases/download/v1.2.3/*) ;; *) exit 1 ;; esac
+        test "$2" = -o
+        cp "$TERMIHOMO_TEST_FIXTURE/${1##*/}" "$3" ;;
     *)
-        test "$6" = 'https://github.com/Nyakooo/termihomo/releases/latest'
+        test "$1" = 'https://github.com/Nyakooo/termihomo/releases/latest'
         printf '%s' 'https://github.com/Nyakooo/termihomo/releases/tag/v1.2.3'
         ;;
 esac
@@ -37,7 +48,7 @@ esac
 MOCK
     chmod +x "$fixture/bin/uname"
 fi
-(
+write_sums() (
     cd "$fixture"
     if command -v sha256sum >/dev/null 2>&1; then
         sha256sum "${asset##*/}" > SHA256SUMS
@@ -45,12 +56,33 @@ fi
         shasum -a 256 "${asset##*/}" > SHA256SUMS
     fi
 )
+write_sums
 sh ./install.sh
 tar -xOzf "$asset" "$member" > "$fixture/expected"
 cmp "$fixture/expected" "$TERMIHOMO_INSTALL_DIR/termihomo"
+installer=$PWD/install.sh
+(
+    cd "$fixture"
+    mkdir -p other/relative
+    export CDPATH="$fixture/other" TERMIHOMO_INSTALL_DIR=relative
+    sh "$installer"
+    cmp expected relative/termihomo
+    test ! -e other/relative/termihomo
+)
+expect_failure() {
+    if sh ./install.sh; then
+        printf 'Installer accepted %s\n' "$1" >&2
+        exit 1
+    fi
+    cmp "$fixture/expected" "$TERMIHOMO_INSTALL_DIR/termihomo"
+}
+
+mv "$fixture/SHA256SUMS" "$fixture/original"
+expect_failure 'a missing checksum file'
+cat "$fixture/original" "$fixture/original" > "$fixture/SHA256SUMS"
+expect_failure 'duplicate checksums'
+mv "$fixture/original" "$fixture/SHA256SUMS"
 printf 'invalid binary' > "$fixture/${asset##*/}"
-if sh ./install.sh; then
-    printf 'Installer accepted a checksum mismatch\n' >&2
-    exit 1
-fi
-cmp "$fixture/expected" "$TERMIHOMO_INSTALL_DIR/termihomo"
+expect_failure 'a checksum mismatch'
+write_sums
+expect_failure 'a corrupt archive'
