@@ -183,6 +183,7 @@ termihomo logs -f
 | <code>termihomo profile import FILE</code> | 导入本地 YAML 配置 |
 | <code>termihomo proxy list</code> | 列出节点和策略组 |
 | <code>termihomo proxy test NAME</code> | 测试节点延迟 |
+| <code>termihomo proxy gmail</code> | 批量检测 Gmail 收发连通性，加 <code>--usable</code> 仅列出通过的节点 |
 | <code>termihomo rules --json</code> | 以 JSON 输出规则 |
 | <code>termihomo config check</code> | 校验当前托管配置 |
 

@@ -19,7 +19,7 @@ func TestServiceCheckUsesManagedProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := checkService(t.Context(), &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy)}}, "Google")
+	result := checkService(t.Context(), &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy)}}, proxy, "Google")
 	if result.Status != ServiceFailed {
 		t.Fatalf("expected the proxy error to be reflected, got %+v", result)
 	}

@@ -152,6 +152,15 @@ termihomo profile import ./config.yaml --yes
 | `termihomo proxy list` | 列出代理节点和策略组 |
 | `termihomo proxy select GROUP OPTION` | 在 Selector 类型策略组中选择选项 |
 | `termihomo proxy test NAME [URL]` | 测试指定节点的延迟 |
+| `termihomo proxy gmail` | 逐节点检测 Google 网页、Gmail 收件和两种发件连接 |
+| `termihomo proxy gmail --usable` | 仅输出收件和至少一种发件检测通过的节点名，带引号 |
+
+请先启动 Mihomo。在概览按 **e** 打开服务状态，再按 **g** 批量检测。按 **v** 切换视图，**r** 重新检测，**Esc** 取消并返回。
+
+首次使用并行检测时，请用新版 Termihomo 重启一次 Mihomo。最多同时检测 8 个节点，整批限时 28 秒。结果按完成顺序显示，`…` 表示超时。到达时限时只显示已完成的节点。
+
+Google HTTPS（443）仅作对照。通过筛选的节点必须能通过 TLS 收到 `imap.gmail.com:993` 的 IMAP OK 欢迎消息，且 `smtp.gmail.com` 的 465 隐式 TLS 或 587 STARTTLS 至少一项通过。请按邮件客户端实际配置选择通过的端口。检测会验证证书，不登录邮箱、不发送邮件，无法确认账号权限或实际投递。检测使用独立通道，不改变当前代理选择。
+
 
 示例：
 

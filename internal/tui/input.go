@@ -108,7 +108,12 @@ func (m *model) handleKey(key, value string) tea.Cmd {
 		return m.formKey(key, value)
 	}
 	if m.services.dialog {
+		if m.services.gmail != nil {
+			return m.gmailKey(key)
+		}
 		switch key {
+		case "g":
+			return m.startGmail()
 		case "esc", "e":
 			m.services.dialog = false
 		case "up", "k":

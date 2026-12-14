@@ -52,6 +52,7 @@ Commands:
   profile update [--yes]      Refresh the saved subscription
   proxy list          List proxies and policy groups
   proxy select GROUP OPTION  Select an option in a Selector group
+  proxy gmail [--usable]     Check Gmail connectivity across nodes
   proxy test NAME [URL]      Measure a proxy's delay
   rules [--json]      List rules in evaluation order
   logs [-f]           Show or follow Mihomo logs
@@ -87,6 +88,7 @@ const helpZH = `用法：termihomo [--lang en|zh-CN] [命令]
   profile update [--yes]      刷新订阅
   proxy list                  列出节点和策略组
   proxy select GROUP OPTION   在 Selector 策略组中选择选项
+  proxy gmail [--usable]       批量检测 Gmail 收发连通性
   proxy test NAME [URL]        测试节点延迟
   rules [--json]              按匹配顺序列出规则
   logs [-f]                   查看或跟踪日志
@@ -411,6 +413,8 @@ func validManagedCommand(args []string) bool {
 		switch args[1] {
 		case "list":
 			return len(args) == 2
+		case "gmail":
+			return len(args) == 2 || len(args) == 3 && args[2] == "--usable"
 		case "select":
 			return len(args) == 4
 		case "test":
@@ -452,6 +456,20 @@ func runProfile(ctx context.Context, manager core.Manager, args []string, stdin 
 
 func runProxy(ctx context.Context, manager core.Manager, args []string, stdout io.Writer) error {
 	switch args[0] {
+	case "gmail":
+		only := len(args) == 2
+		if !only {
+			fmt.Fprintln(stdout, "Google:443\tIMAP:993\tSMTP:465\tSTARTTLS:587\tGmail\tNode")
+		}
+		return manager.CheckGmail(ctx, func(r core.GmailResult, _ int) {
+			if only {
+				if r.Usable() {
+					fmt.Fprintf(stdout, "%q\n", r.Node)
+				}
+				return
+			}
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%t\t%q\n", r.Web.Status, r.IMAP.Status, r.SMTP.Status, r.StartTLS.Status, r.Usable(), r.Node)
+		})
 	case "select":
 		return manager.Select(ctx, args[1], args[2])
 	case "test":

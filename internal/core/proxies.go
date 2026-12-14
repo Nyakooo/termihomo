@@ -148,10 +148,10 @@ func (state instance) proxies(ctx context.Context) ([]Proxy, error) {
 	}
 	proxies := make([]Proxy, 0, len(reply.Proxies))
 	for name, p := range reply.Proxies {
-		if name == serviceProbeGroup {
+		if isProbeGroup(name) {
 			continue
 		}
-		p.All = slices.DeleteFunc(p.All, func(member string) bool { return member == serviceProbeGroup })
+		p.All = slices.DeleteFunc(p.All, isProbeGroup)
 		p.Name = name
 		proxies = append(proxies, p)
 	}

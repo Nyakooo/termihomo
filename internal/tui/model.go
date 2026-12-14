@@ -399,6 +399,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.cancelForExit()
 	case trayNodesMsg:
+		if m.services.gmail != nil {
+			m.stopGmail()
+		}
 		m.closeForm()
 		m.confirm, m.help, m.services.dialog = nil, false, false
 		m.changePage(proxies)
@@ -458,6 +461,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, checks
 	case dnsQueryDone:
 		m.recordManualDNS(msg)
+	case gmailProgress:
+		if g := m.services.gmail; g != nil && msg.generation == m.services.generation {
+			g.total = msg.total
+			g.results = append(g.results, msg.result)
+		}
 	case serviceResult:
 		if msg.generation == m.services.generation {
 			m.services.targets[msg.index] = msg.status

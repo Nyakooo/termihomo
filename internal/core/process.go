@@ -34,6 +34,7 @@ type instance struct {
 	Identity          string
 	Controller        string
 	ServiceProbe      string
+	ExtraProbes       [probeCount - 1]string
 	Proxy             string
 	Secret            string
 	Started           time.Time
@@ -404,14 +405,21 @@ func (m Manager) startOnMode(ctx context.Context, proxyAddress string, paused bo
 	}
 	defer reservation.Close()
 	controller := reservation.Addr().String()
-	probe, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		return err
+	var probes [probeCount]net.Listener
+	for i := range probes {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			return err
+		}
+		defer listener.Close()
+		probes[i] = listener
 	}
-	defer probe.Close()
 	var key [32]byte
 	rand.Read(key[:])
-	state := instance{Controller: controller, ServiceProbe: probe.Addr().String(), Proxy: proxy.Addr().String(), Secret: hex.EncodeToString(key[:]), Started: time.Now(), Paused: paused}
+	state := instance{Controller: controller, ServiceProbe: probes[0].Addr().String(), Proxy: proxy.Addr().String(), Secret: hex.EncodeToString(key[:]), Started: time.Now(), Paused: paused}
+	for i, l := range probes[1:] {
+		state.ExtraProbes[i] = l.Addr().String()
+	}
 	if err := m.prepareConfig(ctx, state); err != nil {
 		return err
 	}
@@ -419,8 +427,10 @@ func (m Manager) startOnMode(ctx context.Context, proxyAddress string, paused bo
 	if err := reservation.Close(); err != nil {
 		return err
 	}
-	if err := probe.Close(); err != nil {
-		return err
+	for _, l := range probes {
+		if err := l.Close(); err != nil {
+			return err
+		}
 	}
 	if err := proxy.Close(); err != nil {
 		return err

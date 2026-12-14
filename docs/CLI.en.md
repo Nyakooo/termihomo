@@ -152,6 +152,15 @@ If an operation replaces the active profile, back up important configuration fir
 | `termihomo proxy list` | List proxies and policy groups |
 | `termihomo proxy select GROUP OPTION` | Select an option in a Selector group |
 | `termihomo proxy test NAME [URL]` | Test the delay of a proxy |
+| `termihomo proxy gmail` | Check Google HTTPS, Gmail IMAP and both SMTP connections on each node |
+| `termihomo proxy gmail --usable` | Print only the quoted names of nodes that pass IMAP and at least one SMTP check |
+
+Start Mihomo first. In the TUI, press **e** on Overview, then **g** to scan nodes. Press **v** to switch views, **r** to repeat or **Esc** to cancel and return.
+
+Restart Mihomo once with the new Termihomo build to enable parallel checks. Up to eight nodes run at once with a 28-second batch limit. Results appear in completion order. An ellipsis indicates a timeout. At the deadline only completed nodes are shown.
+
+Google HTTPS (443) is a reference only. A node qualifies if `imap.gmail.com:993` returns an IMAP OK greeting over TLS and `smtp.gmail.com` accepts SMTP over TLS on 465 or STARTTLS on 587. Use a port your mail client supports. Checks verify certificates without signing in or sending mail. They do not guarantee account access or delivery. The scan uses the private probe selector and does not change your selected route.
+
 
 Examples:
 

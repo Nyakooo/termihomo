@@ -183,6 +183,7 @@ Common commands:
 | <code>termihomo profile import FILE</code> | Import a local YAML profile |
 | <code>termihomo proxy list</code> | List proxies and policy groups |
 | <code>termihomo proxy test NAME</code> | Test proxy latency |
+| <code>termihomo proxy gmail</code> | Check Gmail connectivity across nodes. Add <code>--usable</code> to filter results |
 | <code>termihomo rules --json</code> | Print rules as JSON |
 | <code>termihomo config check</code> | Validate the managed configuration |
 

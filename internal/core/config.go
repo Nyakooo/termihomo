@@ -111,21 +111,23 @@ func renderConfigWithSettings(source []byte, state instance, settings map[string
 	config["bind-address"] = "127.0.0.1"
 	config["external-controller"] = state.Controller
 	config["secret"] = state.Secret
-	if state.ServiceProbe != "" {
+	for i, address := range state.probeAddresses() {
+		group := probeGroup(i)
 		groups, _ := config["proxy-groups"].([]any)
 		config["proxy-groups"] = append(groups, map[string]any{
-			"name": serviceProbeGroup, "type": "select", "hidden": true,
+			"name": group, "type": "select", "hidden": true,
 			"proxies": []string{"REJECT", "DIRECT"}, "include-all": true,
 		})
-		_, probePort, err := net.SplitHostPort(state.ServiceProbe)
+		_, probePort, err := net.SplitHostPort(address)
 		if err != nil {
 			return nil, err
 		}
-		config["listeners"] = []any{map[string]any{
-			"name": serviceProbeGroup, "type": "http", "listen": "127.0.0.1",
-			"port": probePort, "proxy": serviceProbeGroup,
+		listeners, _ := config["listeners"].([]any)
+		config["listeners"] = append(listeners, map[string]any{
+			"name": group, "type": "http", "listen": "127.0.0.1",
+			"port": probePort, "proxy": group,
 			"users": []any{map[string]string{"username": "termihomo", "password": state.Secret}},
-		}}
+		})
 	}
 	if _, ok := config["mode"]; !ok {
 		config["mode"] = "rule"

@@ -627,10 +627,14 @@ func (m *model) overlayModal(body []string, height int) []string {
 			lines = append(lines, m.style.accent("› ")+input)
 			buttons = []control{{"enter", "Save"}, {"esc", "Cancel"}}
 		}
+	case m.services.dialog && m.services.gmail != nil:
+		title = "Gmail · HTTPS / IMAP / SMTP / STARTTLS"
+		lines = m.gmailLines(height-4, w-4)
+		buttons = []control{{"v", "Switch view"}, {"r", "Retry"}, {"esc", "Back"}}
 	case m.services.dialog:
 		title = "Service status"
 		lines = m.serviceDialog(height-4, w-4, fieldRows)
-		buttons = []control{{"f", "Check all"}, {"enter", "Check selected"}, {"esc", "Close"}}
+		buttons = []control{{"g", "Gmail"}, {"f", "Check all"}, {"enter", "Check selected"}, {"esc", "Close"}}
 	case m.help:
 		title = "Keyboard shortcuts"
 		w = min(72, m.width-8)

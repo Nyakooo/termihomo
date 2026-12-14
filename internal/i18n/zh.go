@@ -1,6 +1,16 @@
 package i18n
 
 var zh = map[string]string{
+	"Switch view":                              "切换视图",
+	"Showing all nodes":                        "当前显示：全部节点",
+	"Showing passing nodes only":               "当前显示：仅通过节点",
+	"Time limit reached. Results are partial.": "达到检测时限，仅显示已完成的结果。",
+	"Retry":                              "重试",
+	"Node":                               "节点",
+	"Usable":                             "检测通过",
+	"Pass: 993 and (465 or 587)":         "通过条件：993 和（465 或 587）",
+	"Start Mihomo before checking Gmail": "请先启动 Mihomo，再检测 Gmail",
+
 	"Active profile damaged. Switch profiles or import a replacement.": "当前配置损坏，请切换配置或重新导入。",
 
 	"Missing target":  "目标失效",

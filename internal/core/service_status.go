@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,39 @@ import (
 	"github.com/Nyakooo/termihomo/internal/i18n"
 	"github.com/Nyakooo/termihomo/internal/platform"
 )
+
+const probeCount = 8
+
+func (s instance) probeAddresses() []string {
+	if s.ServiceProbe == "" {
+		return nil
+	}
+	out := []string{s.ServiceProbe}
+	for _, addr := range s.ExtraProbes {
+		if addr == "" {
+			break
+		}
+		out = append(out, addr)
+	}
+	return out
+}
+func probeGroup(i int) string {
+	if i == 0 {
+		return serviceProbeGroup
+	}
+	return serviceProbeGroup + "_" + strconv.Itoa(i)
+}
+func isProbeGroup(name string) bool {
+	if !strings.HasPrefix(name, serviceProbeGroup) {
+		return false
+	}
+	for i := range probeCount {
+		if name == probeGroup(i) {
+			return true
+		}
+	}
+	return false
+}
 
 const serviceProbeGroup = "__termihomo_service_probe"
 
@@ -44,8 +78,6 @@ const (
 
 var youtubeRegion = regexp.MustCompile(`(?i)id=["']country-code["'][^>]*>\s*([a-z]{2,3})\s*<|"(?:GL|countryCode|country_code)"\s*:\s*"([a-z]{2})"`)
 
-var serviceSlots = make(chan struct{}, 4)
-
 var serviceEndpoints = map[string]struct {
 	url   string
 	limit int64
@@ -67,6 +99,22 @@ var (
 )
 
 func (m Manager) CheckServices(ctx context.Context, node string, targets []string, report func(int, ServiceStatus)) error {
+	lock, err := m.lockProbe(ctx)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	state, err := m.runningInstance()
+	if err != nil {
+		return err
+	}
+	if state.ServiceProbe == "" {
+		return ErrServiceProbeNeedsRestart
+	}
+	return state.probeServices(ctx, 0, state.ServiceProbe, node, targets, report)
+}
+
+func (m Manager) lockProbe(ctx context.Context) (*os.File, error) {
 	wait, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var lock *os.File
@@ -77,54 +125,62 @@ func (m Manager) CheckServices(ctx context.Context, node string, targets []strin
 			break
 		}
 		if !errors.Is(err, platform.ErrInstanceBusy) {
-			return err
+			return nil, err
 		}
 		select {
 		case <-wait.Done():
-			return err
+			return nil, err
 		case <-time.After(30 * time.Millisecond):
 		}
 	}
-	defer lock.Close()
-	state, err := m.runningInstance()
-	if err != nil {
+	return lock, nil
+}
+
+func (state instance) probeServices(ctx context.Context, index int, address, node string, targets []string, report func(int, ServiceStatus)) error {
+	if err := state.selectProxy(ctx, probeGroup(index), node); err != nil {
 		return err
 	}
-	if state.ServiceProbe == "" {
-		return ErrServiceProbeNeedsRestart
-	}
-	if err := state.selectProxy(ctx, serviceProbeGroup, node); err != nil {
-		return err
-	}
-	proxy := &url.URL{Scheme: "http", Host: state.ServiceProbe, User: url.UserPassword("termihomo", state.Secret)}
+	proxy := &url.URL{Scheme: "http", Host: address, User: url.UserPassword("termihomo", state.Secret)}
 	transport := &http.Transport{Proxy: http.ProxyURL(proxy)}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	slots := make(chan struct{}, 4)
 	var workers sync.WaitGroup
 	for i, target := range targets {
 		workers.Go(func() {
-			result := checkService(ctx, client, target)
-			result.Node = node
-			if ctx.Err() == nil {
-				report(i, result)
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			result := checkService(ctx, client, proxy, target)
+			if ctx.Err() == context.DeadlineExceeded && result.Status == ServiceFailed {
+				result.Status = ServiceTimeout
 			}
+			result.Node = node
+			report(i, result)
 		})
 	}
 	workers.Wait()
 	return ctx.Err()
 }
 
-func checkService(ctx context.Context, client *http.Client, service string) ServiceStatus {
-	select {
-	case serviceSlots <- struct{}{}:
-		defer func() { <-serviceSlots }()
-	case <-ctx.Done():
-		return ServiceStatus{Status: serviceProbeError(ctx.Err())}
-	}
+func checkService(ctx context.Context, client *http.Client, proxy *url.URL, service string) ServiceStatus {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
 	switch service {
+	case "IMAP 993", "SMTP 465", "STARTTLS 587":
+		start := time.Now()
+		if err := mailProbe(ctx, proxy, service); err != nil {
+			return ServiceStatus{Status: serviceProbeError(err)}
+		}
+		return ServiceStatus{Status: ServiceAvailable, Delay: time.Since(start)}
+	case "Google 443":
+		web := *client
+		web.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		result, _ := probeService(ctx, &web, "https://www.google.com/generate_204", 0)
+		if result.HTTP != 204 && result.Status == ServiceAvailable {
+			result.Status = ServiceUnavailable
+		}
+		return result
 	case "Google":
 		result, _ := probeService(ctx, client, "https://www.google.com/generate_204", 0)
 		return result

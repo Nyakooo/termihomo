@@ -32,6 +32,7 @@ type serviceBatchDone struct {
 }
 
 type servicePanel struct {
+	gmail      *gmailPanel
 	targets    [len(serviceTargets)]core.ServiceStatus
 	pending    [len(serviceTargets)]bool
 	generation uint64
@@ -115,6 +116,7 @@ func (m *model) refreshServices(previous snapshot) tea.Cmd {
 		m.services.cancel()
 		m.services.cancel = nil
 	}
+	m.services.gmail = nil
 	m.services.generation++
 	m.services.err = nil
 	m.services.targets = [len(serviceTargets)]core.ServiceStatus{}
