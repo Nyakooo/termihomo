@@ -67,6 +67,7 @@ var zh = map[string]string{
 	"Termihomo will be removed after this process exits. User configuration was kept.": "当前进程退出后将移除 Termihomo，用户配置已保留。",
 	"Termihomo interface is already open":                                              "Termihomo 界面已打开",
 	"System tray":                                                                      "系统托盘",
+	"Proxy service":                                                                    "代理服务",
 	"Current node":                                                                     "当前节点",
 	"Previous Mihomo process is running, but runtime settings could not be restored: %s": "Mihomo 已恢复运行，但无法恢复运行设置：%s",
 	"Restart failed; restored the previous Mihomo configuration: %s":                     "重启失败，已恢复 Mihomo 原配置：%s",

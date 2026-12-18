@@ -47,6 +47,8 @@ func HandleWorker(args []string, state func(platform.Paths) DesktopState) bool {
 		systray.SetTooltip("Termihomo")
 		title := systray.AddMenuItem("Termihomo", "")
 		systray.AddSeparator()
+		service := systray.AddMenuItem("—", "")
+		systray.AddSeparator()
 		var items [6]*systray.MenuItem
 		for i := range items {
 			items[i] = systray.AddMenuItem("—", "")
@@ -67,7 +69,7 @@ func HandleWorker(args []string, state func(platform.Paths) DesktopState) bool {
 			default:
 			}
 		}
-		go updateSummaries(ctx, items, desktop.Read, refresh, test, requestRefresh, &nodeMenu)
+		go updateSummaries(ctx, service, items, quit, desktop.Read, refresh, test, requestRefresh, &nodeMenu)
 		go func() {
 			ticker := time.NewTicker(time.Second)
 			defer ticker.Stop()
@@ -92,6 +94,9 @@ func HandleWorker(args []string, state func(platform.Paths) DesktopState) bool {
 						systray.Quit()
 						return
 					}
+				case <-service.ClickedCh:
+					apply(desktop.ToggleService)
+					requestRefresh()
 				case <-items[1].ClickedCh:
 					apply(desktop.CycleMode)
 					requestRefresh()
@@ -189,7 +194,7 @@ func waitForInterface(ctx context.Context, paths platform.Paths) error {
 	}
 }
 
-func updateSummaries(ctx context.Context, items [6]*systray.MenuItem, read ReadSummary, refresh, test <-chan struct{}, requestRefresh func(), nodeMenu *sync.Mutex) {
+func updateSummaries(ctx context.Context, service *systray.MenuItem, items [6]*systray.MenuItem, quit *systray.MenuItem, read ReadSummary, refresh, test <-chan struct{}, requestRefresh func(), nodeMenu *sync.Mutex) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	var previous Summary
@@ -227,6 +232,9 @@ func updateSummaries(ctx context.Context, items [6]*systray.MenuItem, read ReadS
 		if first || summary.Active != previous.Active {
 			setIcon(summary.Active)
 		}
+		if summary.Service != "" && (first || summary.Service != previous.Service) {
+			service.SetTitle(summary.Service)
+		}
 		for i, item := range items {
 			if first || summary.Lines[i] != previous.Lines[i] {
 				if i == 0 {
@@ -237,6 +245,9 @@ func updateSummaries(ctx context.Context, items [6]*systray.MenuItem, read ReadS
 					nodeMenu.Unlock()
 				}
 			}
+		}
+		if summary.Quit != "" && (first || summary.Quit != previous.Quit) {
+			quit.SetTitle(summary.Quit)
 		}
 		previous, first = summary, false
 		select {

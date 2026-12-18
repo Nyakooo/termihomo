@@ -991,16 +991,66 @@ func TestTraySummaryUsesSelectedNodeAndItsDelay(t *testing.T) {
 	}
 	m.delays = map[string]core.DelayResult{"Hong Kong": {Milliseconds: 42}}
 	summary := m.traySummary()
-	if !summary.Active || summary.Lines[0] != "Current node · Hong Kong" || summary.Lines[1] != "Routing mode · global" ||
+	if !summary.Active || summary.Service != "Proxy service · on" || summary.Quit != "Quit" ||
+		summary.Lines[0] != "Current node · Hong Kong" || summary.Lines[1] != "Routing mode · global" ||
 		summary.Lines[3] != "TUN · on" || summary.Lines[4] != "LAN proxy · on" || summary.Lines[5] != "Latency · 42 ms" {
-		t.Fatalf("unexpected tray summary: %v", summary)
+		t.Fatalf("unexpected tray summary: %+v", summary)
 	}
 
 	m.snapshot.status.State, m.snapshot.status.ResumeTUN, m.snapshot.overview.TUN = "Paused", true, false
 	m.snapshot.overview.LAN = false
 	summary = m.traySummary()
-	if summary.Active || summary.Lines[3] != "TUN · paused" || summary.Lines[4] != "LAN proxy · off" || summary.Lines[5] != "Latency · —" {
-		t.Fatalf("unexpected paused tray summary: %v", summary)
+	if summary.Active || summary.Service != "Proxy service · off" || summary.Quit != "Quit" ||
+		summary.Lines[3] != "TUN · paused" || summary.Lines[4] != "LAN proxy · off" || summary.Lines[5] != "Latency · —" {
+		t.Fatalf("unexpected paused tray summary: %+v", summary)
+	}
+}
+
+func TestTraySummaryLocalizesServiceAndQuit(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		lang    i18n.Language
+		state   string
+		service string
+		quit    string
+	}{
+		{"en running", i18n.English, "Running", "Proxy service · on", "Quit"},
+		{"en paused", i18n.English, "Paused", "Proxy service · off", "Quit"},
+		{"en stopped", i18n.English, "Stopped", "Proxy service · off", "Quit"},
+		{"zh running", i18n.Chinese, "Running", "代理服务 · 开", "退出"},
+		{"zh paused", i18n.Chinese, "Paused", "代理服务 · 关", "退出"},
+		{"zh stopped", i18n.Chinese, "Stopped", "代理服务 · 关", "退出"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := richModel()
+			m.lang = tt.lang
+			m.snapshot.status.State = tt.state
+			summary := m.traySummary()
+			if summary.Service != tt.service || summary.Quit != tt.quit {
+				t.Fatalf("got Service=%q Quit=%q, want Service=%q Quit=%q", summary.Service, summary.Quit, tt.service, tt.quit)
+			}
+		})
+	}
+}
+
+func TestTrayDesktopStateToggleServiceAttemptsStartWhenInactive(t *testing.T) {
+	dir := t.TempDir()
+	paths := platform.Paths{
+		Config: filepath.Join(dir, "config"),
+		Data:   filepath.Join(dir, "data"),
+		Logs:   filepath.Join(dir, "logs"),
+	}
+	state := TrayDesktopState(paths)
+	if state.ToggleService == nil {
+		t.Fatal("TrayDesktopState.ToggleService must be set")
+	}
+	if err := state.Pause(t.Context()); err != nil {
+		t.Fatalf("Pause when inactive should succeed, got %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := state.ToggleService(ctx); err == nil {
+		t.Fatal("ToggleService when inactive without Mihomo should attempt start and fail")
 	}
 }
 

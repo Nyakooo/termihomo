@@ -132,6 +132,16 @@ func TrayDesktopState(paths platform.Paths) tray.DesktopState {
 			}
 			return summary
 		},
+		ToggleService: func(ctx context.Context) error {
+			status, err := manager.Status(ctx)
+			if err != nil {
+				return err
+			}
+			if status.State == "Running" || status.State == "Degraded" {
+				return manager.PauseProxy(ctx)
+			}
+			return manager.StartDashboardProxy(ctx)
+		},
 		CycleMode: func(ctx context.Context) error {
 			overview, err := activeOverview(ctx)
 			if err != nil {
@@ -218,10 +228,15 @@ func (m *model) traySummary() tray.Summary {
 	case "TUN unavailable":
 		tun = "Unavailable"
 	}
+	serviceState := "off"
+	if m.kernelActive() {
+		serviceState = "on"
+	}
 	return tray.Summary{
 		Active:               m.kernelActive(),
 		Running:              m.snapshot.status.State == "Running",
 		CanToggleSystemProxy: proxy.Available && ((proxy.Enabled && proxy.Owned) || (!proxy.Enabled && m.snapshot.status.State == "Running")),
+		Service:              m.lang.Text("Proxy service") + " · " + m.lang.Text(serviceState),
 		Lines: [6]string{
 			m.lang.Text("Current node") + " · " + node,
 			m.lang.Text("Routing mode") + " · " + mode,
@@ -230,5 +245,6 @@ func (m *model) traySummary() tray.Summary {
 			m.lang.Text("LAN proxy") + " · " + m.lang.Text(lan),
 			m.lang.Text("Latency") + " · " + delay,
 		},
+		Quit: m.lang.Text("Quit"),
 	}
 }

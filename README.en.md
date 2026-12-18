@@ -68,8 +68,10 @@ Enable **Tools → General → System tray** to show the tray, which is off by d
 | Menu item | Action |
 | --- | --- |
 | Termihomo | Open the terminal interface if it is not already open |
+| Proxy service | Turn the proxy service on or off. Starts or resumes Mihomo with saved network toggles, or pauses proxy listeners |
 | Current node | Open the node list or switch the existing interface to it |
 | Routing mode | Cycle through rule, global, and direct |
+| System proxy | Toggle desktop system proxy settings without overwriting an externally managed proxy |
 | TUN | Toggle TUN using the platform's permission requirements |
 | LAN proxy | Toggle access to the proxy port from devices on the local network |
 | Latency | Test the current node immediately. The tray also tests the selected proxy node once per minute by default |

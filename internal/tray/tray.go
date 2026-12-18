@@ -28,7 +28,9 @@ type Summary struct {
 	Running              bool
 	CanTest              bool
 	CanToggleSystemProxy bool
+	Service              string
 	Lines                [6]string
+	Quit                 string
 }
 
 type ReadSummary func(ctx context.Context, test bool, refresh func()) Summary
@@ -36,6 +38,7 @@ type DesktopState struct {
 	RestoreNetwork    func(context.Context) error
 	Enabled           func() bool
 	Read              ReadSummary
+	ToggleService     func(context.Context) error
 	Pause             func(context.Context) error
 	CycleMode         func(context.Context) error
 	ToggleTUN         func(context.Context) error
