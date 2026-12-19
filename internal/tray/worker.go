@@ -52,9 +52,7 @@ func HandleWorker(args []string, state func(platform.Paths) DesktopState) bool {
 		var items [6]*systray.MenuItem
 		for i := range items {
 			items[i] = systray.AddMenuItem("—", "")
-			if i > 0 {
-				items[i].Disable()
-			}
+			items[i].Disable()
 		}
 		systray.AddSeparator()
 		quit := systray.AddMenuItem(i18n.Saved(paths.Config).Text("Quit"), "")
@@ -207,11 +205,17 @@ func updateSummaries(ctx context.Context, service *systray.MenuItem, items [6]*s
 			return
 		}
 		if first || summary.Running != previous.Running {
-			for _, item := range []*systray.MenuItem{items[1], items[3], items[4]} {
+			for _, item := range []*systray.MenuItem{items[0], items[1], items[3], items[4]} {
+				if item == items[0] {
+					nodeMenu.Lock()
+				}
 				if summary.Running {
 					item.Enable()
 				} else {
 					item.Disable()
+				}
+				if item == items[0] {
+					nodeMenu.Unlock()
 				}
 			}
 		}
